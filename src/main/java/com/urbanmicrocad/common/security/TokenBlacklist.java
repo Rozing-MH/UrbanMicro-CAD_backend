@@ -2,7 +2,7 @@ package com.urbanmicrocad.common.security;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * JWT token 黑名单接口。
- * Redis 可用时自动使用 Redis 实现（多实例共享），否则使用内存实现（单实例）。
+ * redis 配置使用共享实现，其他配置仅适用于单实例。
  */
 public interface TokenBlacklist {
 
@@ -27,7 +27,7 @@ public interface TokenBlacklist {
      * 定时清理过期条目防止内存泄漏。
      */
     @Component
-    @ConditionalOnMissingBean(StringRedisTemplate.class)
+    @Profile("!redis")
     class InMemoryTokenBlacklist implements TokenBlacklist {
 
         private static final Logger log = LoggerFactory.getLogger(InMemoryTokenBlacklist.class);
@@ -73,7 +73,7 @@ public interface TokenBlacklist {
      * 利用 Redis TTL 自动过期，无需手动清理。
      */
     @Component
-    @org.springframework.boot.autoconfigure.condition.ConditionalOnBean(StringRedisTemplate.class)
+    @Profile("redis")
     class RedisTokenBlacklist implements TokenBlacklist {
 
         private static final Logger log = LoggerFactory.getLogger(RedisTokenBlacklist.class);

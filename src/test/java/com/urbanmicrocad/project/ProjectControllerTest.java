@@ -201,6 +201,17 @@ class ProjectControllerTest {
     }
 
     @Test
+    void validatesSnapshotDescriptionOnSaveAndCopy() throws Exception {
+        String scene = "{\"topologyData\":{},\"ruleData\":{},\"description\":\"" + "测".repeat(201) + "\"}";
+        mockMvc.perform(put("/api/projects/{id}/snapshot", projectId).with(MockAuth.withUser(user))
+                .contentType(MediaType.APPLICATION_JSON).content(scene))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
+        mockMvc.perform(post("/api/projects/{id}/save-as", projectId).with(MockAuth.withUser(user))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"copy\",\"snapshot\":" + scene + "}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
+    }
+
+    @Test
     @DisplayName("PUT /api/projects/{id}/snapshot — 保存快照成功")
     void saveSnapshot_success() throws Exception {
         when(projectService.saveSnapshot(any(CurrentUser.class), eq(projectId), any(SaveSnapshotRequest.class)))

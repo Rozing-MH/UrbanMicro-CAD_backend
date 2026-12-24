@@ -57,7 +57,8 @@ public class TemplateService implements ITemplateService {
         }
         LambdaQueryWrapper<ProjectTemplate> query = activeTemplateQuery();
         if (category != null && !category.isBlank()) {
-            query.eq(ProjectTemplate::getCategory, category);
+            // Wrapper 条件不会沿用实体上的枚举处理器，PostgreSQL 不能直接比较 enum 和 varchar。
+            query.apply("category = {0,typeHandler=com.urbanmicrocad.common.config.PgEnumTypeHandler}", category);
         }
         // 包含系统模板 (userId IS NULL) + 当前用户自定义模板
         if (user != null) {

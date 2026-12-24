@@ -1,29 +1,14 @@
-# Build output
-target/
-
-# IDE
-.idea/
-*.iml
-.vscode/
-.settings/
-.project
-.classpath
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Git
-.git/
-.gitignore
-
-# Docker
-Dockerfile
-docker-compose.yml
-.dockerignore
-
-# Documentation
-docs/
-
-# Claude
-.claude/
+# Send only the inputs needed by the Maven build stage.
+**
+!pom.xml
+!src/
+!src/main/
+!src/main/java/
+!src/main/java/**/*.java
+!src/main/resources/
+!src/main/resources/application.yml
+!src/main/resources/application-prod.yml
+!src/main/resources/fonts/
+!src/main/resources/fonts/*.ttf
+!src/main/resources/fonts/*.ttc
+!src/main/resources/fonts/*.otf

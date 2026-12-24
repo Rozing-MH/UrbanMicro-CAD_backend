@@ -101,7 +101,34 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <includes>
+                    <include>application.yml</include>
+                    <include>application-prod.yml</include>
+                    <include>fonts/*.ttf</include>
+                    <include>fonts/*.ttc</include>
+                    <include>fonts/*.otf</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
+            <!-- An incremental build can still have old profiles in target/classes. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <includes>
+                        <include>**/*.class</include>
+                        <include>application.yml</include>
+                        <include>application-prod.yml</include>
+                        <include>fonts/*.ttf</include>
+                        <include>fonts/*.ttc</include>
+                        <include>fonts/*.otf</include>
+                    </includes>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

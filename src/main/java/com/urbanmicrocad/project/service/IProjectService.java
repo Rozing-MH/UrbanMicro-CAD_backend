@@ -7,6 +7,7 @@ import com.urbanmicrocad.project.dto.ProjectDTO;
 import com.urbanmicrocad.project.dto.ProjectSnapshotDTO;
 import com.urbanmicrocad.project.dto.ProjectSummaryDTO;
 import com.urbanmicrocad.project.dto.SaveSnapshotRequest;
+import com.urbanmicrocad.project.dto.SaveAsRequest;
 import com.urbanmicrocad.project.dto.UpdateProjectRequest;
 import com.urbanmicrocad.project.entity.Project;
 
@@ -29,6 +30,8 @@ public interface IProjectService {
     void delete(CurrentUser user, UUID id);
 
     ProjectDTO saveSnapshot(CurrentUser user, UUID id, SaveSnapshotRequest request);
+
+    ProjectDTO saveAs(CurrentUser user, UUID id, SaveAsRequest request);
 
     PageResponse<ProjectSnapshotDTO> listSnapshots(CurrentUser user, UUID projectId, int page, int size);
 

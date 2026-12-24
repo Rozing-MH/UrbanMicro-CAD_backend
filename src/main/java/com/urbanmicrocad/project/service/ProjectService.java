@@ -16,6 +16,8 @@ import com.urbanmicrocad.project.dto.ProjectDTO;
 import com.urbanmicrocad.project.dto.ProjectSnapshotDTO;
 import com.urbanmicrocad.project.dto.ProjectSummaryDTO;
 import com.urbanmicrocad.project.dto.SaveSnapshotRequest;
+import com.urbanmicrocad.project.dto.SaveAsRequest;
+import org.springframework.dao.DuplicateKeyException;
 import com.urbanmicrocad.project.dto.UpdateProjectRequest;
 import com.urbanmicrocad.project.entity.Project;
 import com.urbanmicrocad.project.entity.ProjectSnapshot;
@@ -30,7 +32,6 @@ import java.util.UUID;
 @Service
 public class ProjectService implements IProjectService {
     private static final int MAX_LIST_SIZE = 100;
-    private static final int MAX_SNAPSHOT_JSON_CHARS = 2_000_000;
 
     private final ProjectMapper projectMapper;
     private final ProjectSnapshotMapper snapshotMapper;
@@ -60,7 +61,7 @@ public class ProjectService implements IProjectService {
         Project project = new Project();
         project.setId(UUID.randomUUID());
         project.setUserId(user.id());
-        project.setName(request.name());
+        project.setName(request.name().strip());
         project.setDescription(defaultString(request.description()));
         project.setTopologyData(JsonNodeTypeHandler.emptyObject());
         project.setRuleData(defaultRuleData());
@@ -68,7 +69,11 @@ public class ProjectService implements IProjectService {
         project.setCreatedAt(now);
         project.setUpdatedAt(now);
         project.setIsDeleted(false);
-        projectMapper.insert(project);
+        try {
+            projectMapper.insert(project);
+        } catch (DuplicateKeyException e) {
+            throw nameConflict();
+        }
         return projectConverter.toDto(project);
     }
 
@@ -80,18 +85,22 @@ public class ProjectService implements IProjectService {
     @Override
     @Transactional
     public ProjectDTO update(CurrentUser user, UUID id, UpdateProjectRequest request) {
-        Project project = requireProject(user, id);
-        project.setName(request.name());
+        Project project = requireProjectForUpdate(user, id);
+        project.setName(request.name().strip());
         project.setDescription(defaultString(request.description()));
         project.setUpdatedAt(OffsetDateTime.now());
-        projectMapper.updateById(project);
+        try {
+            projectMapper.updateById(project);
+        } catch (DuplicateKeyException e) {
+            throw nameConflict();
+        }
         return projectConverter.toDto(project);
     }
 
     @Override
     @Transactional
     public void delete(CurrentUser user, UUID id) {
-        Project project = requireProject(user, id);
+        Project project = requireProjectForUpdate(user, id);
         project.setIsDeleted(true);
         project.setUpdatedAt(OffsetDateTime.now());
         projectMapper.updateById(project);
@@ -100,31 +109,46 @@ public class ProjectService implements IProjectService {
     /**
      * 保存工程快照。
      * 并发安全：使用 SELECT ... FOR UPDATE 行锁防止并发保存冲突。
-     * 版本递增：依赖数据库触发器 trg_project_version_increment 自动 SET version = OLD.version + 1。
-     * 保存后重新读取工程以获取触发器更新的 version 值。
+     * 每次保存都分配独立版本，包括数据未变而不会触发版本触发器的情况。
      */
     @Override
     @Transactional
     public ProjectDTO saveSnapshot(CurrentUser user, UUID id, SaveSnapshotRequest request) {
-        validateSnapshotSize(request);
-        // SELECT FOR UPDATE 行锁：同一工程的并发保存请求串行执行
-        Project project = requireProjectForUpdate(user, id);
+        SnapshotValidator.validate(request);
+        return persistSnapshot(user, requireProjectForUpdate(user, id), request);
+    }
+
+    /** 新工程和首条历史共用外层事务，不复制源工程的版本链。 */
+    @Override
+    @Transactional
+    public ProjectDTO saveAs(CurrentUser user, UUID id, SaveAsRequest request) {
+        SnapshotValidator.validate(request.snapshot());
+        Project source = requireProjectForUpdate(user, id);
+        ProjectDTO copy = create(user, new CreateProjectRequest(request.name(), source.getDescription()));
+        return persistSnapshot(user, requireProjectForUpdate(user, copy.id()), request.snapshot());
+    }
+
+    private ProjectDTO persistSnapshot(CurrentUser user, Project project, SaveSnapshotRequest request) {
+        UUID id = project.getId();
         OffsetDateTime now = OffsetDateTime.now();
         project.setTopologyData(request.topologyData());
         project.setRuleData(request.ruleData());
-        project.setDescription(defaultString(request.description()));
+        // 旧客户端把工程描述放在快照说明中。未提交描述时保留工程原值。
+        String description = request.projectDescription() != null ? request.projectDescription() : request.description();
+        if (description != null) project.setDescription(description);
         project.setUpdatedAt(now);
-        // version 不手动修改，由数据库触发器 trg_project_version_increment 自动递增
+        // 触发器同样赋值 OLD.version + 1，内容变化也只递增一次。
+        project.setVersion(Math.incrementExact(project.getVersion()));
         projectMapper.updateById(project);
 
-        // 重新读取以获取触发器递增后的 version 值
+        // 以数据库实际保存的版本和更新时间为准。
         Project updatedProject = requireProject(user, id);
 
         ProjectSnapshot snapshot = new ProjectSnapshot();
         snapshot.setId(UUID.randomUUID());
         snapshot.setProjectId(updatedProject.getId());
         snapshot.setVersion(updatedProject.getVersion());
-        snapshot.setSnapshotData(snapshotData(request, now));
+        snapshot.setSnapshotData(snapshotData(request, now, updatedProject.getDescription()));
         snapshot.setDescription(defaultString(request.description()));
         snapshot.setCreatedAt(now);
         snapshot.setUpdatedAt(now);
@@ -156,12 +180,10 @@ public class ProjectService implements IProjectService {
     public ProjectDTO restoreSnapshot(CurrentUser user, UUID projectId, UUID snapshotId) {
         Project project = requireProjectForUpdate(user, projectId);
         ProjectSnapshot snapshot = requireSnapshot(projectId, snapshotId);
-        JsonNode snapshotData = snapshot.getSnapshotData();
-        JsonNode topologyData = requireSnapshotField(snapshotData, "topologyData");
-        JsonNode ruleData = requireSnapshotField(snapshotData, "ruleData");
-        project.setTopologyData(topologyData);
-        project.setRuleData(ruleData);
-        project.setDescription(defaultString(snapshot.getDescription()));
+        ProjectDTO restored = toDtoFromSnapshot(project, snapshot);
+        project.setTopologyData(restored.topologyData());
+        project.setRuleData(restored.ruleData());
+        project.setDescription(restored.description());
         project.setUpdatedAt(OffsetDateTime.now());
         // version 不手动修改，由数据库触发器自动递增
         projectMapper.updateById(project);
@@ -176,7 +198,7 @@ public class ProjectService implements IProjectService {
      */
     @Override
     public ProjectDTO getSnapshotByVersion(CurrentUser user, UUID projectId, int version) {
-        requireProject(user, projectId);
+        Project project = requireProject(user, projectId);
         ProjectSnapshot snapshot = snapshotMapper.selectOne(new LambdaQueryWrapper<ProjectSnapshot>()
             .eq(ProjectSnapshot::getProjectId, projectId)
             .eq(ProjectSnapshot::getVersion, version)
@@ -184,39 +206,23 @@ public class ProjectService implements IProjectService {
         if (snapshot == null) {
             throw new ApiException(ErrorCode.NOT_FOUND, "快照版本不存在");
         }
-        return toDtoFromSnapshot(projectId, snapshot);
+        return toDtoFromSnapshot(project, snapshot);
     }
 
     /**
      * 从快照 JSONB 重建 ProjectDTO。
      * 兼容 topologyData/ruleData 和 topology/rules 两种键名。
      */
-    private ProjectDTO toDtoFromSnapshot(UUID projectId, ProjectSnapshot snapshot) {
+    private ProjectDTO toDtoFromSnapshot(Project project, ProjectSnapshot snapshot) {
         JsonNode data = snapshot.getSnapshotData();
-        JsonNode topologyData = extractField(data, "topologyData", "topology");
-        JsonNode ruleData = extractField(data, "ruleData", "rules");
-        return new ProjectDTO(
-            projectId,
-            null,
-            defaultString(snapshot.getDescription()),
-            topologyData == null ? JsonNodeTypeHandler.emptyObject() : topologyData,
-            ruleData == null ? defaultRuleData() : ruleData,
-            snapshot.getVersion(),
-            snapshot.getCreatedAt(),
-            snapshot.getUpdatedAt(),
-            null,
-            null
-        );
-    }
-
-    private JsonNode extractField(JsonNode parent, String... keys) {
-        if (parent == null) return null;
-        for (String key : keys) {
-            if (parent.has(key) && parent.get(key).isObject()) {
-                return parent.get(key);
-            }
-        }
-        return null;
+        if (data == null || !data.isObject()) throw new ApiException(ErrorCode.BAD_REQUEST, "快照数据不完整");
+        JsonNode topology = data.has("topologyData") ? data.get("topologyData") : data.get("topology");
+        JsonNode rules = data.has("ruleData") ? data.get("ruleData") : data.get("rules");
+        if (topology == null || rules == null) throw new ApiException(ErrorCode.BAD_REQUEST, "快照数据不完整");
+        String description = data.path("projectDescription").asText(defaultString(snapshot.getDescription()));
+        SaveSnapshotRequest scene = SnapshotValidator.readHistory(topology, rules, description);
+        return new ProjectDTO(project.getId(), project.getName(), description, scene.topologyData(), scene.ruleData(),
+            snapshot.getVersion(), snapshot.getCreatedAt(), snapshot.getUpdatedAt(), project.getUserId().toString(), null);
     }
 
     @Override
@@ -255,14 +261,11 @@ public class ProjectService implements IProjectService {
         return new LambdaQueryWrapper<Project>()
             .eq(Project::getUserId, userId)
             .eq(Project::getIsDeleted, false)
-            .orderByDesc(Project::getUpdatedAt);
+            .orderByDesc(Project::getUpdatedAt, Project::getId);
     }
 
-    private JsonNode requireSnapshotField(JsonNode snapshotData, String fieldName) {
-        if (snapshotData == null || !snapshotData.has(fieldName) || !snapshotData.get(fieldName).isObject()) {
-            throw new ApiException(ErrorCode.BAD_REQUEST, "快照数据不完整");
-        }
-        return snapshotData.get(fieldName);
+    private ApiException nameConflict() {
+        return new ApiException(ErrorCode.CONFLICT, "工程名称已被使用（含已删除工程），请换一个名称");
     }
 
     private JsonNode defaultRuleData() {
@@ -273,25 +276,14 @@ public class ProjectService implements IProjectService {
         return ruleData;
     }
 
-    private JsonNode snapshotData(SaveSnapshotRequest request, OffsetDateTime savedAt) {
+    private JsonNode snapshotData(SaveSnapshotRequest request, OffsetDateTime savedAt, String projectDescription) {
         ObjectNode snapshot = objectMapper.createObjectNode();
         snapshot.set("topologyData", request.topologyData());
         snapshot.set("ruleData", request.ruleData());
         snapshot.put("description", defaultString(request.description()));
+        snapshot.put("projectDescription", defaultString(projectDescription));
         snapshot.put("savedAt", savedAt.toString());
         return snapshot;
-    }
-
-    private void validateSnapshotSize(SaveSnapshotRequest request) {
-        int topologyChars = jsonChars(request.topologyData());
-        int ruleChars = jsonChars(request.ruleData());
-        if (topologyChars + ruleChars > MAX_SNAPSHOT_JSON_CHARS) {
-            throw new ApiException(ErrorCode.BAD_REQUEST, "工程快照数据过大");
-        }
-    }
-
-    private int jsonChars(JsonNode node) {
-        return node == null ? 0 : node.toString().length();
     }
 
     private String defaultString(String value) {

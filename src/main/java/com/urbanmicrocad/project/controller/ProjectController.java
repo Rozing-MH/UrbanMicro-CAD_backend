@@ -8,6 +8,7 @@ import com.urbanmicrocad.project.dto.ProjectDTO;
 import com.urbanmicrocad.project.dto.ProjectSnapshotDTO;
 import com.urbanmicrocad.project.dto.ProjectSummaryDTO;
 import com.urbanmicrocad.project.dto.SaveSnapshotRequest;
+import com.urbanmicrocad.project.dto.SaveAsRequest;
 import com.urbanmicrocad.project.dto.UpdateProjectRequest;
 import com.urbanmicrocad.project.service.IProjectService;
 import jakarta.validation.Valid;
@@ -77,6 +78,15 @@ public class ProjectController {
         @Valid @RequestBody SaveSnapshotRequest request
     ) {
         return ApiResponse.ok(projectService.saveSnapshot(user, id, request));
+    }
+
+    @PostMapping("/{id}/save-as")
+    public ApiResponse<ProjectDTO> saveAs(
+        @AuthenticationPrincipal CurrentUser user,
+        @PathVariable UUID id,
+        @Valid @RequestBody SaveAsRequest request
+    ) {
+        return ApiResponse.ok(projectService.saveAs(user, id, request));
     }
 
     @GetMapping("/{id}/snapshots")

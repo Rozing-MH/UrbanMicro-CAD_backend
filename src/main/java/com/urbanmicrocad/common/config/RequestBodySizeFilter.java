@@ -38,7 +38,12 @@ public class RequestBodySizeFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
         throws ServletException, IOException {
-        if (request.getContentLengthLong() > MAX_API_BODY_BYTES) {
+        long length = request.getContentLengthLong();
+        if (length > MAX_API_BODY_BYTES) {
+            // 代理还在上传时直接返回，浏览器可能只收到连接重置。限量丢弃临界请求，不缓存或解析。
+            if (length <= 2 * MAX_API_BODY_BYTES) {
+                request.getInputStream().skipNBytes(length);
+            }
             writePayloadTooLarge(response);
             return;
         }
@@ -51,6 +56,7 @@ public class RequestBodySizeFilter extends OncePerRequestFilter {
 
     private void writePayloadTooLarge(HttpServletResponse response) throws IOException {
         response.setStatus(413);
+        response.setCharacterEncoding("UTF-8");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         objectMapper.writeValue(response.getWriter(), ApiResponse.error(413, "请求体过大"));
     }

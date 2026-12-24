@@ -12,7 +12,7 @@ public class JwtProperties {
 
     @PostConstruct
     public void validate() {
-        if (secret == null || secret.length() < 32) {
+        if (secret == null || secret.isBlank() || secret.length() < 32) {
             throw new IllegalStateException("JWT_SECRET must be configured with at least 32 characters");
         }
         if (expiresMinutes <= 0) {

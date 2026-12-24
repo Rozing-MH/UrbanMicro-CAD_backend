@@ -35,6 +35,26 @@ class ProjectServiceTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
+    void unchangedSceneStillGetsAnIndependentSnapshotVersion() {
+        ProjectMapper projects = mock(ProjectMapper.class);
+        ProjectSnapshotMapper snapshots = mock(ProjectSnapshotMapper.class);
+        ProjectService service = new ProjectService(projects, snapshots, objectMapper, new ProjectConverter());
+        CurrentUser user = new CurrentUser(1L, "demo", "USER");
+        Project locked = project(user.id());
+        locked.setVersion(7);
+        when(projects.selectOneForUpdate(locked.getId(), user.id())).thenReturn(locked);
+        when(projects.selectOne(any(Wrapper.class))).thenReturn(locked);
+        var request = new SaveSnapshotRequest(locked.getTopologyData(), locked.getRuleData(), "");
+
+        var saved = service.saveSnapshot(user, locked.getId(), request);
+
+        assertThat(saved.version()).isEqualTo(8);
+        verify(projects).updateById(locked);
+        verify(snapshots).insert(argThat((ProjectSnapshot s) ->
+            s.getProjectId().equals(locked.getId()) && s.getVersion() == 8));
+    }
+
+    @Test
     void rejectsOversizedSnapshotBeforeDatabaseAccess() {
         ProjectMapper projectMapper = mock(ProjectMapper.class);
         ProjectSnapshotMapper snapshotMapper = mock(ProjectSnapshotMapper.class);
@@ -49,6 +69,42 @@ class ProjectServiceTest {
             .isInstanceOf(ApiException.class)
             .hasMessageContaining("工程快照数据过大");
         verifyNoInteractions(projectMapper, snapshotMapper);
+    }
+
+    @Test
+    void rejectsBrokenReferencesBeforeWriting() {
+        ProjectMapper projects = mock(ProjectMapper.class);
+        ProjectSnapshotMapper snapshots = mock(ProjectSnapshotMapper.class);
+        ProjectService service = new ProjectService(projects, snapshots, objectMapper, new ProjectConverter());
+        CurrentUser user = new CurrentUser(1L, "demo", "USER");
+        ObjectNode rules = objectMapper.createObjectNode();
+        rules.putArray("ruleSets");
+        rules.putObject("odConfig").putArray("pairs").addObject()
+            .put("fromNodeId", "missing").put("toNodeId", "").put("volumePerHour", 12);
+        var request = new SaveSnapshotRequest(emptyTopology(), rules, "");
+        assertThatThrownBy(() -> service.saveSnapshot(user, UUID.randomUUID(), request))
+            .isInstanceOf(ApiException.class).hasMessageContaining("OD 端点");
+        verifyNoInteractions(projects, snapshots);
+    }
+
+    @Test
+    void readsLegacyEmptySceneWithoutRewritingHistory() {
+        ProjectMapper projects = mock(ProjectMapper.class);
+        ProjectSnapshotMapper snapshots = mock(ProjectSnapshotMapper.class);
+        ProjectService service = new ProjectService(projects, snapshots, objectMapper, new ProjectConverter());
+        CurrentUser user = new CurrentUser(1L, "demo", "USER");
+        Project source = project(user.id());
+        ObjectNode data = objectMapper.createObjectNode();
+        data.putObject("topology");
+        data.putObject("rules");
+        when(projects.selectOne(any(Wrapper.class))).thenReturn(source);
+        when(snapshots.selectOne(any(Wrapper.class))).thenReturn(snapshot(source.getId(), 2, data));
+
+        var dto = service.getSnapshotByVersion(user, source.getId(), 2);
+        assertThat(dto.topologyData()).isEqualTo(emptyTopology());
+        assertThat(dto.ruleData().path("ruleSets").isArray()).isTrue();
+        assertThat(data.get("topology").isEmpty()).isTrue();
+        assertThat(data.get("rules").isEmpty()).isTrue();
     }
 
     @Test
@@ -175,7 +231,7 @@ class ProjectServiceTest {
         when(projectMapper.selectOneForUpdate(projectId, user.id())).thenReturn(null);
 
         SaveSnapshotRequest request = new SaveSnapshotRequest(
-            objectMapper.createObjectNode(), objectMapper.createObjectNode(), "test");
+            emptyTopology(), project(user.id()).getRuleData(), "test");
 
         assertThatThrownBy(() -> service.saveSnapshot(user, projectId, request))
             .isInstanceOf(ApiException.class)
@@ -206,7 +262,7 @@ class ProjectServiceTest {
         project.setUserId(userId);
         project.setName("demo project");
         project.setDescription("");
-        project.setTopologyData(objectMapper.createObjectNode());
+        project.setTopologyData(emptyTopology());
         ObjectNode ruleData = objectMapper.createObjectNode();
         ruleData.putArray("ruleSets");
         project.setRuleData(ruleData);
@@ -231,9 +287,16 @@ class ProjectServiceTest {
         return snapshot;
     }
 
+    private ObjectNode emptyTopology() {
+        ObjectNode topology = objectMapper.createObjectNode();
+        topology.putArray("nodes");
+        topology.putArray("segments");
+        return topology;
+    }
+
     private ObjectNode snapshotData(String topologyName) {
         ObjectNode data = objectMapper.createObjectNode();
-        data.set("topologyData", objectMapper.createObjectNode().put("name", topologyName));
+        data.set("topologyData", emptyTopology().put("name", topologyName));
         ObjectNode ruleData = objectMapper.createObjectNode();
         ruleData.putArray("ruleSets");
         data.set("ruleData", ruleData);
