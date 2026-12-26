@@ -14,23 +14,30 @@ import org.springframework.stereotype.Component;
 public class ReportConverter {
 
     public ReportSummary toSummary(EvaluationReport report) {
-        double avgDelay = LosCalculator.averageDelay(report.getIntersectionLos());
+        Double avgDelay = LosCalculator.measuredDelay(report.getIntersectionLos());
         return new ReportSummary(
             report.getId(),
             report.getProjectId(),
             report.getGeneratedAt(),
-            LosCalculator.losGrade(avgDelay),
-            avgDelay
+            avgDelay == null ? null : LosCalculator.losGrade(avgDelay),
+            avgDelay,
+            configInt(report, "projectVersion"),
+            configInt(report, "windowEnd")
         );
     }
 
+    private Integer configInt(EvaluationReport report, String key) {
+        var config = report.getHeatmapConfig();
+        return config != null && config.path(key).isInt() ? config.get(key).intValue() : null;
+    }
+
     public ReportDetailDTO toDetail(EvaluationReport report) {
-        double avgDelay = LosCalculator.averageDelay(report.getIntersectionLos());
+        Double avgDelay = LosCalculator.measuredDelay(report.getIntersectionLos());
         return new ReportDetailDTO(
             report.getId(),
             report.getProjectId(),
             report.getGeneratedAt(),
-            LosCalculator.losGrade(avgDelay),
+            avgDelay == null ? null : LosCalculator.losGrade(avgDelay),
             avgDelay,
             report.getLaneMetrics(),
             report.getIntersectionLos(),

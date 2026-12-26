@@ -1,18 +1,20 @@
 package com.urbanmicrocad.report.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.lowagie.text.Cell;
-import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
-import com.lowagie.text.alignment.HorizontalAlignment;
 import com.lowagie.text.Image;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
-import com.lowagie.text.Table;
 import com.lowagie.text.pdf.BaseFont;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.urbanmicrocad.common.exception.ApiException;
+import com.urbanmicrocad.common.exception.ErrorCode;
+import java.awt.Color;
+import java.util.Locale;
 import com.lowagie.text.pdf.PdfWriter;
 import com.urbanmicrocad.report.dto.ExportReportRequest;
 import com.urbanmicrocad.report.dto.ReportSummary;
@@ -22,7 +24,6 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
@@ -40,6 +41,7 @@ public class PdfReportService {
     private static final String FONT_PATH = "fonts/SimHei.ttf";
     private static final String FALLBACK_FONT = "Helvetica";
 
+    private final boolean chinese;
     private final Font titleFont;
     private final Font headingFont;
     private final Font bodyFont;
@@ -48,7 +50,8 @@ public class PdfReportService {
 
     public PdfReportService() {
         BaseFont bf = loadChineseBaseFont();
-        this.titleFont = new Font(bf, 22, Font.BOLD);
+        this.chinese = bf.charExists('评') && bf.charExists('级');
+        this.titleFont = new Font(bf, 20, Font.BOLD, new Color(19, 69, 93));
         this.headingFont = new Font(bf, 14, Font.BOLD);
         this.bodyFont = new Font(bf, 10, Font.NORMAL);
         this.tableHeaderFont = new Font(bf, 10, Font.BOLD);
@@ -63,240 +66,147 @@ public class PdfReportService {
      * @return PDF 字节数组
      */
     public byte[] generatePdf(ExportReportRequest request, ReportSummary summary) {
+        var config = request.heatmapConfig();
+        boolean window = config != null && config.has("projectVersion");
+        if (window && !chinese) {
+            throw new ApiException(ErrorCode.INTERNAL_ERROR, "缺少 PDF 中文字体，请安装后重试");
+        }
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-            Document document = new Document(PageSize.A4, 50, 50, 50, 50);
-            PdfWriter.getInstance(document, baos);
-            document.open();
-
-            addTitlePage(document, request, summary);
-            addEvaluationSummary(document, summary);
-            addIntersectionLosTable(document, request.intersectionLos());
-            addLaneMetricsTable(document, request.laneMetrics());
-            addHeatmapImage(document, request.snapshot());
-
-            document.close();
+            Document doc = new Document(PageSize.A4, 38, 38, 32, 32);
+            PdfWriter.getInstance(doc, baos);
+            doc.open();
+            line(doc, "城市微观交通评估报告", titleFont);
+            line(doc, "工程 " + summary.projectId() + "    " + formatDateTime(summary.createdAt()), bodyFont);
+            line(doc, "归档 " + summary.id(), bodyFont);
+            if (window) {
+                int end = config.path("windowEnd").asInt();
+                line(doc, "工程版本 v" + config.path("projectVersion").asInt()
+                    + "      统计时段 (" + (end - 5) + ", " + end + "] 秒", headingFont);
+            }
+            line(doc, summary.averageDelay() == null ? "路网 LOS    无信控通行样本"
+                : "路网 LOS    " + summary.networkLOS() + "       信控延误估计    "
+                    + decimal(summary.averageDelay()) + " 秒/车", headingFont);
+            String image = findBase64Image(config);
+            if (image == null) image = findBase64Image(request.snapshot());
+            if (image != null) {
+                line(doc, "热力图    " + (config == null ? "" : config.path("legend").asText("")), bodyFont);
+                addImage(doc, image);
+            } else if (window) {
+                throw new ApiException(ErrorCode.BAD_REQUEST, "缺少热力图截图");
+            }
+            line(doc, "交叉口 LOS 评级", headingFont);
+            var los = request.intersectionLos();
+            if (los == null || los.isEmpty()) {
+                line(doc, "无信控通行样本，未评级", bodyFont);
+            } else {
+                var table = table(new float[]{52, 14, 21, 13}, "路口 ID", "车次", "延误 (秒/车)", "LOS");
+                los.fields().forEachRemaining(e -> addLos(table, e.getKey(), e.getValue()));
+                if (los.isArray()) for (var item : los) addLos(table, field(item, "nodeId", "id"), item);
+                doc.add(table);
+            }
+            var lanes = request.laneMetrics();
+            if (lanes != null && !lanes.isEmpty()) {
+                line(doc, "车道级指标", headingFont);
+                var table = table(new float[]{39, 15, 14, 15, 17}, "车道 ID", "流量 (pcu/h)",
+                    window ? "速度 (m/s)" : "速度 (km/h)", "密度 (辆/km)", window ? "峰值队列 (辆)" : "队长 (m)");
+                lanes.fields().forEachRemaining(e -> addLane(table, e.getKey(), e.getValue()));
+                if (lanes.isArray()) for (var item : lanes) addLane(table, field(item, "laneId", "id"), item);
+                doc.add(table);
+            }
+            doc.close();
             return baos.toByteArray();
+        } catch (ApiException e) {
+            throw e;
         } catch (Exception e) {
             log.error("PDF 生成失败: reportId={}", summary.id(), e);
             throw new IllegalStateException("PDF 生成失败", e);
         }
     }
 
-    private void addTitlePage(Document document, ExportReportRequest request, ReportSummary summary) throws Exception {
-        Paragraph title = new Paragraph("城市微观交通评估报告", titleFont);
-        title.setAlignment(Element.ALIGN_CENTER);
-        title.setSpacingAfter(30);
-        document.add(title);
-
-        document.add(spacedParagraph("报告 ID: " + summary.id(), bodyFont, 10));
-        document.add(spacedParagraph("工程 ID: " + summary.projectId(), bodyFont, 10));
-        document.add(spacedParagraph("生成时间: " + formatDateTime(summary.createdAt()), bodyFont, 10));
-        if (request.format() != null) {
-            document.add(spacedParagraph("导出格式: " + request.format(), bodyFont, 10));
-        }
-        document.add(Chunk.NEWLINE);
+    private void line(Document doc, String text, Font font) {
+        Paragraph line = new Paragraph(text, font);
+        line.setSpacingAfter(6);
+        doc.add(line);
     }
 
-    private void addEvaluationSummary(Document document, ReportSummary summary) throws Exception {
-        document.add(new Paragraph("评估概要", headingFont));
-        document.add(Chunk.NEWLINE);
-
-        Table summaryTable = new Table(2);
-        summaryTable.setWidth(60);
-        summaryTable.setBorderWidth(1);
-        summaryTable.setPadding(5);
-
-        summaryTable.addCell(headerCell("指标"));
-        summaryTable.addCell(headerCell("数值"));
-
-        summaryTable.addCell(cell("网络 LOS"));
-        summaryTable.addCell(cell(summary.networkLOS()));
-
-        summaryTable.addCell(cell("平均延误 (s/veh)"));
-        summaryTable.addCell(cell(String.valueOf(summary.averageDelay())));
-
-        document.add(summaryTable);
-        document.add(Chunk.NEWLINE);
-    }
-
-    private void addIntersectionLosTable(Document document, JsonNode intersectionLos) throws Exception {
-        if (intersectionLos == null || !intersectionLos.isObject() && !intersectionLos.isArray()) {
-            return;
-        }
-        if (intersectionLos.size() == 0) {
-            return;
-        }
-
-        document.add(new Paragraph("交叉口 LOS 评级", headingFont));
-        document.add(Chunk.NEWLINE);
-
-        Table losTable = new Table(3);
-        losTable.setWidth(80);
-        losTable.setBorderWidth(1);
-        losTable.setPadding(5);
-
-        losTable.addCell(headerCell("交叉口 ID"));
-        losTable.addCell(headerCell("LOS 等级"));
-        losTable.addCell(headerCell("平均延误 (s/veh)"));
-
-        if (intersectionLos.isObject()) {
-            var fields = intersectionLos.fields();
-            while (fields.hasNext()) {
-                var entry = fields.next();
-                String nodeId = entry.getKey();
-                JsonNode data = entry.getValue();
-                losTable.addCell(cell(nodeId));
-                losTable.addCell(cell(textField(data, "los")));
-                losTable.addCell(cell(textField(data, "delay")));
-            }
-        } else if (intersectionLos.isArray()) {
-            for (JsonNode item : intersectionLos) {
-                losTable.addCell(cell(textField(item, "id")));
-                losTable.addCell(cell(textField(item, "los")));
-                losTable.addCell(cell(textField(item, "delay")));
-            }
-        }
-
-        document.add(losTable);
-        document.add(Chunk.NEWLINE);
-    }
-
-    private void addLaneMetricsTable(Document document, JsonNode laneMetrics) throws Exception {
-        if (laneMetrics == null || !laneMetrics.isObject() && !laneMetrics.isArray()) {
-            return;
-        }
-        if (laneMetrics.size() == 0) {
-            return;
-        }
-
-        document.add(new Paragraph("车道级指标", headingFont));
-        document.add(Chunk.NEWLINE);
-
-        Table metricsTable = new Table(5);
-        metricsTable.setWidth(90);
-        metricsTable.setBorderWidth(1);
-        metricsTable.setPadding(5);
-
-        metricsTable.addCell(headerCell("车道 ID"));
-        metricsTable.addCell(headerCell("流量 (pcu/h)"));
-        metricsTable.addCell(headerCell("速度 (km/h)"));
-        metricsTable.addCell(headerCell("密度 (veh/km)"));
-        metricsTable.addCell(headerCell("排队长度 (m)"));
-
-        if (laneMetrics.isObject()) {
-            var fields = laneMetrics.fields();
-            while (fields.hasNext()) {
-                var entry = fields.next();
-                JsonNode data = entry.getValue();
-                metricsTable.addCell(cell(entry.getKey()));
-                metricsTable.addCell(cell(textField(data, "flow")));
-                metricsTable.addCell(cell(textField(data, "speed")));
-                metricsTable.addCell(cell(textField(data, "density")));
-                metricsTable.addCell(cell(textField(data, "queueLength")));
-            }
-        } else if (laneMetrics.isArray()) {
-            for (JsonNode item : laneMetrics) {
-                metricsTable.addCell(cell(textField(item, "id")));
-                metricsTable.addCell(cell(textField(item, "flow")));
-                metricsTable.addCell(cell(textField(item, "speed")));
-                metricsTable.addCell(cell(textField(item, "density")));
-                metricsTable.addCell(cell(textField(item, "queueLength")));
-            }
-        }
-
-        document.add(metricsTable);
-        document.add(Chunk.NEWLINE);
-    }
-
-    private void addHeatmapImage(Document document, JsonNode snapshot) throws Exception {
-        if (snapshot == null) {
-            return;
-        }
-        String base64Image = findBase64Image(snapshot);
-        if (base64Image == null) {
-            return;
-        }
-
-        document.add(new Paragraph("热力图截图", headingFont));
-        document.add(Chunk.NEWLINE);
-
+    private void addImage(Document doc, String encoded) {
         try {
-            byte[] imageBytes = Base64.getDecoder().decode(base64Image);
-            Image image = Image.getInstance(imageBytes);
-            float maxWidth = document.getPageSize().getWidth() - 100;
-            float maxHeight = 300;
-            image.scaleToFit(maxWidth, maxHeight);
+            byte[] bytes = Base64.getDecoder().decode(encoded);
+            if (!((bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xd8)
+                || (bytes[0] == (byte) 0x89 && bytes[1] == 0x50))) throw new IllegalArgumentException();
+            Image image = Image.getInstance(bytes);
+            image.scaleToFit(515, 246);
             image.setAlignment(Element.ALIGN_CENTER);
-            document.add(image);
-            document.add(Chunk.NEWLINE);
+            doc.add(image);
         } catch (Exception e) {
-            log.warn("热力图图片嵌入失败，跳过: {}", e.getMessage());
-            document.add(new Paragraph("（热力图截图无法嵌入）", bodyFont));
+            throw new ApiException(ErrorCode.BAD_REQUEST, "热力图截图无效，请重新导出");
         }
     }
 
-    private String findBase64Image(JsonNode node) {
-        if (node == null) {
-            return null;
-        }
-        // Search common field names for base64 image data
-        for (String field : new String[]{"heatmapImage", "screenshot", "image", "heatmapBase64"}) {
-            JsonNode imageNode = node.get(field);
-            if (imageNode != null && imageNode.isValueNode() && !imageNode.asText().isBlank()) {
-                return imageNode.asText();
+    static String findBase64Image(JsonNode node) {
+        String image = imageField(node);
+        if (image == null && node != null) {
+            for (var child : node) {
+                if (child.isObject() && (image = imageField(child)) != null) break;
             }
         }
-        // Recursively search one level deep
-        var fields = node.fields();
-        while (fields.hasNext()) {
-            var entry = fields.next();
-            if (entry.getValue().isObject()) {
-                for (String field : new String[]{"heatmapImage", "screenshot", "image", "heatmapBase64"}) {
-                    JsonNode imageNode = entry.getValue().get(field);
-                    if (imageNode != null && imageNode.isValueNode() && !imageNode.asText().isBlank()) {
-                        return imageNode.asText();
-                    }
-                }
-            }
+        return image;
+    }
+
+    private static String imageField(JsonNode node) {
+        if (node == null) return null;
+        for (String key : new String[]{"heatmapImage", "screenshot", "image", "heatmapBase64"}) {
+            String value = node.path(key).asText("");
+            if (!value.isBlank()) return value;
         }
         return null;
     }
 
-    // --- Helper methods ---
-
-    private Paragraph spacedParagraph(String text, Font font, float spacingAfter) {
-        Paragraph p = new Paragraph(text, font);
-        p.setSpacingAfter(spacingAfter);
-        return p;
+    private PdfPTable table(float[] widths, String... headers) {
+        PdfPTable table = new PdfPTable(widths);
+        table.setWidthPercentage(100);
+        table.setHeaderRows(1);
+        for (String text : headers) cell(table, text, true);
+        return table;
     }
 
-    private Cell headerCell(String text) {
-        Cell cell = new Cell(new Phrase(text, tableHeaderFont));
-        cell.setHorizontalAlignment(HorizontalAlignment.CENTER);
-        cell.setBackgroundColor(java.awt.Color.LIGHT_GRAY);
-        return cell;
+    private void cell(PdfPTable table, String value, boolean header) {
+        var cell = new PdfPCell(new Phrase(value, header ? tableHeaderFont : tableCellFont));
+        cell.setPadding(5);
+        cell.setBorderColor(new Color(205, 219, 226));
+        if (header) cell.setBackgroundColor(new Color(225, 239, 244));
+        cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+        table.addCell(cell);
     }
 
-    private Cell cell(String text) {
-        return new Cell(new Phrase(text != null ? text : "-", tableCellFont));
+    private void addLos(PdfPTable table, String id, JsonNode item) {
+        double delay = LosCalculator.extractDelay(item);
+        cell(table, id, false);
+        cell(table, field(item, "sampleCount", "count"), false);
+        cell(table, delay < 0 ? "-" : decimal(delay), false);
+        cell(table, delay < 0 ? field(item, "grade", "los") : LosCalculator.losGrade(delay), false);
     }
 
-    private String textField(JsonNode node, String field) {
-        if (node == null || !node.has(field)) {
-            return "-";
-        }
-        JsonNode value = node.get(field);
-        if (value.isNumber()) {
-            return String.valueOf(value.doubleValue());
-        }
-        return value.asText("-");
+    private void addLane(PdfPTable table, String id, JsonNode item) {
+        cell(table, id, false);
+        cell(table, field(item, "pcuPerHour", "flow"), false);
+        cell(table, field(item, "avgSpeed", "speed"), false);
+        cell(table, field(item, "density", "density"), false);
+        cell(table, field(item, "maxQueueLen", "queueLength"), false);
+    }
+
+    private String field(JsonNode item, String key, String legacy) {
+        var value = item.has(key) ? item.get(key) : item.path(legacy);
+        return value.isFloatingPointNumber() ? decimal(value.asDouble()) : value.asText("-");
+    }
+
+    private String decimal(double value) {
+        return String.format(Locale.ROOT, "%.2f", value);
     }
 
     private String formatDateTime(OffsetDateTime dateTime) {
-        if (dateTime == null) {
-            return "-";
-        }
-        return dateTime.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        return dateTime == null ? "-" : dateTime.withOffsetSameInstant(java.time.ZoneOffset.UTC)
+            .format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss 'UTC'"));
     }
 
     private BaseFont loadChineseBaseFont() {
@@ -307,7 +217,7 @@ public class PdfReportService {
                 byte[] fontBytes = is.readAllBytes();
                 return BaseFont.createFont(FONT_PATH, BaseFont.IDENTITY_H,
                     BaseFont.EMBEDDED, true, fontBytes, null);
-            } catch (IOException e) {
+            } catch (Exception e) {
                 log.warn("类路径中文字体加载失败: {}", e.getMessage());
             }
         }
@@ -315,9 +225,11 @@ public class PdfReportService {
         // 2. Try system font paths (Docker /app/fonts/ volume or OS font directories)
         String[] systemFontPaths = {
             "/app/fonts/SimHei.ttf",
-            "/app/fonts/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/noto-cjk/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+            "C:/Windows/Fonts/simhei.ttf",
+            "C:/Windows/Fonts/msyh.ttc,0",
+            "/app/fonts/NotoSansCJK-Regular.ttc,2",
+            "/usr/share/fonts/truetype/noto-cjk/NotoSansCJK-Regular.ttc,2",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc,2"
         };
         for (String path : systemFontPaths) {
             try {

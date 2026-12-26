@@ -8,6 +8,11 @@ public record ReportSummary(
     UUID projectId,
     OffsetDateTime createdAt,
     String networkLOS,
-    double averageDelay
+    Double averageDelay,
+    Integer projectVersion,
+    Integer windowEnd
 ) {
+    public ReportSummary(UUID id, UUID projectId, OffsetDateTime createdAt, String networkLOS, double averageDelay) {
+        this(id, projectId, createdAt, networkLOS, averageDelay, null, null);
+    }
 }

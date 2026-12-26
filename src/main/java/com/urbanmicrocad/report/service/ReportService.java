@@ -3,6 +3,7 @@ package com.urbanmicrocad.report.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.urbanmicrocad.common.config.JsonNodeTypeHandler;
 import com.urbanmicrocad.common.exception.ApiException;
 import com.urbanmicrocad.common.exception.ErrorCode;
@@ -67,6 +68,7 @@ public class ReportService implements IReportService {
     }
 
     @Override
+    @Transactional
     public ResponseEntity<byte[]> export(CurrentUser user, ExportReportRequest request) {
         validatePayloadSize(request);
         ReportSummary summary = createAndSave(user, request);
@@ -82,7 +84,7 @@ public class ReportService implements IReportService {
     public ResponseEntity<byte[]> download(CurrentUser user, UUID reportId) {
         EvaluationReport report = requireReport(user, reportId);
         ReportSummary summary = reportConverter.toSummary(report);
-        byte[] csv = csvFor(summary, null).getBytes(StandardCharsets.UTF_8);
+        byte[] csv = csvFor(summary, archivedRequest(report)).getBytes(StandardCharsets.UTF_8);
         return csvResponse(csv, "urbanmicro-report-" + report.getId() + ".csv");
     }
 
@@ -90,11 +92,7 @@ public class ReportService implements IReportService {
     public ResponseEntity<byte[]> downloadPdf(CurrentUser user, UUID reportId) {
         EvaluationReport report = requireReport(user, reportId);
         ReportSummary summary = reportConverter.toSummary(report);
-        ExportReportRequest request = new ExportReportRequest(
-            report.getProjectId(), "PDF",
-            null, report.getLaneMetrics(), report.getIntersectionLos(),
-            report.getHeatmapConfig(), report.getFlightLineData(), null
-        );
+        ExportReportRequest request = archivedRequest(report);
         byte[] pdf = pdfReportService.generatePdf(request, summary);
         return pdfResponse(pdf, "urbanmicro-report-" + report.getId() + ".pdf");
     }
@@ -103,6 +101,12 @@ public class ReportService implements IReportService {
     public ReportDetailDTO detail(CurrentUser user, UUID reportId) {
         EvaluationReport report = requireReport(user, reportId);
         return reportConverter.toDetail(report);
+    }
+
+    private ExportReportRequest archivedRequest(EvaluationReport report) {
+        return new ExportReportRequest(report.getProjectId(), "PDF", report.getLaneMetrics(),
+            report.getLaneMetrics(), report.getIntersectionLos(), report.getHeatmapConfig(),
+            report.getFlightLineData(), null);
     }
 
     private EvaluationReport requireReport(CurrentUser user, UUID reportId) {
@@ -117,7 +121,32 @@ public class ReportService implements IReportService {
     }
 
     private ReportSummary createAndSave(CurrentUser user, ExportReportRequest request) {
-        projectService.requireProject(user, request.projectId());
+        var project = projectService.requireProject(user, request.projectId());
+        var config = request.heatmapConfig();
+        if (config != null && config.has("projectVersion")) {
+            var version = config.path("projectVersion");
+            if (!version.isInt() || !Integer.valueOf(version.intValue()).equals(project.getVersion())) {
+                throw new ApiException(ErrorCode.CONFLICT, "工程版本已变化，请重新打开工程并运行仿真");
+            }
+            int end = config.path("windowEnd").asInt();
+            if (!config.path("windowEnd").isInt() || end <= 0 || end % 5 != 0
+                || request.laneMetrics() == null || !request.laneMetrics().isArray() || request.laneMetrics().isEmpty()
+                || request.intersectionLos() == null || !request.intersectionLos().isArray()
+                || !config.path("segmentMetrics").isArray() || !config.path("heatmapImage").isTextual()
+                || config.path("heatmapImage").asText().isBlank()) {
+                throw new ApiException(ErrorCode.BAD_REQUEST, "缺少完整评估窗口、指标或热力图");
+            }
+            for (var intersection : request.intersectionLos()) {
+                if (intersection.path("sampleCount").asInt() <= 0 || LosCalculator.extractDelay(intersection) < 0) {
+                    throw new ApiException(ErrorCode.BAD_REQUEST, "路口样本或延误无效");
+                }
+            }
+            for (var lane : request.laneMetrics()) {
+                if (lane.path("windowEnd").asDouble() != end) {
+                    throw new ApiException(ErrorCode.BAD_REQUEST, "车道指标时段不一致");
+                }
+            }
+        }
         EvaluationReport report = createReport(user, request);
         reportMapper.insert(report);
         return reportConverter.toSummary(report);
@@ -129,9 +158,14 @@ public class ReportService implements IReportService {
         report.setId(UUID.randomUUID());
         report.setProjectId(request.projectId());
         report.setUserId(user.id());
-        report.setLaneMetrics(firstNonNull(request.laneMetrics(), request.metrics()));
+        report.setLaneMetrics(firstNonNull(firstNonNull(request.laneMetrics(), request.metrics()), JsonNodeTypeHandler.emptyObject()));
         report.setIntersectionLos(firstNonNull(request.intersectionLos(), JsonNodeTypeHandler.emptyObject()));
-        report.setHeatmapConfig(firstNonNull(request.heatmapConfig(), JsonNodeTypeHandler.emptyObject()));
+        JsonNode config = firstNonNull(request.heatmapConfig(), JsonNodeTypeHandler.emptyObject());
+        if (config instanceof ObjectNode obj && request.snapshot() != null && !config.has("heatmapImage")) {
+            String image = PdfReportService.findBase64Image(request.snapshot());
+            if (image != null) config = obj.deepCopy().put("heatmapImage", image);
+        }
+        report.setHeatmapConfig(config);
         report.setFlightLineData(firstNonNull(request.flightLineData(), JsonNodeTypeHandler.emptyObject()));
         report.setGeneratedAt(now);
         report.setCreatedAt(now);
@@ -155,13 +189,14 @@ public class ReportService implements IReportService {
     }
 
     private String csvFor(ReportSummary summary, ExportReportRequest request) {
-        String metrics = request == null || request.metrics() == null ? "" : escape(request.metrics().toString());
+        var data = firstNonNull(request.laneMetrics(), request.metrics());
+        String metrics = data == null ? "" : escape(data.toString());
         return "reportId,projectId,createdAt,networkLOS,averageDelay,metrics\n"
             + escape(summary.id().toString()) + ","
             + escape(summary.projectId().toString()) + ","
             + escape(summary.createdAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)) + ","
             + escape(summary.networkLOS()) + ","
-            + summary.averageDelay() + ","
+            + (summary.averageDelay() == null ? "" : summary.averageDelay()) + ","
             + metrics
             + "\n";
     }

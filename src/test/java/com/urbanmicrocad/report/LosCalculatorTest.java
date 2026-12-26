@@ -16,6 +16,23 @@ class LosCalculatorTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @Test
+    void weightsByCompletedSignalPassages() {
+        ArrayNode rows = objectMapper.createArrayNode();
+        rows.addObject().put("averageDelay", 0).put("sampleCount", 1);
+        rows.addObject().put("averageDelay", 20).put("sampleCount", 3);
+        rows.addObject().put("averageDelay", 90).put("sampleCount", 0);
+        assertThat(LosCalculator.averageDelay(rows)).isEqualTo(15);
+    }
+
+    @Test
+    void distinguishesAnEmptyWindowFromZeroDelay() {
+        ArrayNode rows = objectMapper.createArrayNode();
+        assertThat(LosCalculator.measuredDelay(rows)).isNull();
+        rows.addObject().put("averageDelay", 0).put("sampleCount", 1);
+        assertThat(LosCalculator.measuredDelay(rows)).isZero();
+    }
+
     @Nested
     @DisplayName("averageDelay")
     class AverageDelay {

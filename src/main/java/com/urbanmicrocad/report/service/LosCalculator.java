@@ -22,38 +22,26 @@ public final class LosCalculator {
         // 工具类，禁止实例化
     }
 
-    /**
-     * 从交叉口 LOS JSONB 数据计算平均控制延误。
-     *
-     * <p>期望 intersectionLos 为对象或数组，每个条目包含 "controlDelay" 或 "delay" 数值字段。
-     * 若数据为空或无有效条目，返回 0。
-     */
-    public static double averageDelay(JsonNode intersectionLos) {
-        if (intersectionLos == null || intersectionLos.isEmpty()) {
-            return 0;
-        }
-        double total = 0;
-        int count = 0;
-        if (intersectionLos.isArray()) {
-            for (JsonNode entry : intersectionLos) {
-                double delay = extractDelay(entry);
-                if (delay >= 0) {
-                    total += delay;
-                    count++;
-                }
-            }
-        } else if (intersectionLos.isObject()) {
-            var fields = intersectionLos.fields();
-            while (fields.hasNext()) {
-                var entry = fields.next();
-                double delay = extractDelay(entry.getValue());
-                if (delay >= 0) {
-                    total += delay;
-                    count++;
+    /** E01 按通过车次加权。旧报表只提供路口均值，沿用等权。 */
+    public static Double measuredDelay(JsonNode intersections) {
+        double sum = 0;
+        long count = 0;
+        if (intersections != null) {
+            for (JsonNode item : intersections) {
+                double delay = extractDelay(item);
+                int weight = item.path("sampleCount").asInt(1);
+                if (delay >= 0 && Double.isFinite(delay) && weight > 0) {
+                    sum += delay * weight;
+                    count += weight;
                 }
             }
         }
-        return count == 0 ? 0 : total / count;
+        return count == 0 ? null : sum / count;
+    }
+
+    public static double averageDelay(JsonNode intersections) {
+        Double value = measuredDelay(intersections);
+        return value == null ? 0 : value;
     }
 
     /**
@@ -68,9 +56,10 @@ public final class LosCalculator {
         return "F";
     }
 
-    private static double extractDelay(JsonNode entry) {
+    static double extractDelay(JsonNode entry) {
         if (entry == null || !entry.isObject()) return -1;
-        JsonNode delay = entry.has("controlDelay") ? entry.get("controlDelay")
+        JsonNode delay = entry.has("averageDelay") ? entry.get("averageDelay")
+            : entry.has("controlDelay") ? entry.get("controlDelay")
             : entry.has("delay") ? entry.get("delay") : null;
         if (delay != null && delay.isNumber()) {
             return delay.asDouble();

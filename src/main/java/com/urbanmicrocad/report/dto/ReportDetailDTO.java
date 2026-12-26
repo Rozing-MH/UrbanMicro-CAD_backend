@@ -14,7 +14,7 @@ public record ReportDetailDTO(
     UUID projectId,
     OffsetDateTime createdAt,
     String networkLOS,
-    double averageDelay,
+    Double averageDelay,
     JsonNode laneMetrics,
     JsonNode intersectionLos,
     JsonNode heatmapConfig,
