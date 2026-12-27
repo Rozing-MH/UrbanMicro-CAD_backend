@@ -224,6 +224,9 @@ final class SnapshotValidator {
         var sensors = index(array(light, "sensors"), "传感器");
         for (JsonNode sensor : sensors.values()) check(lanes.contains(text(sensor, "laneId")), "传感器车道");
         for (JsonNode step : array(light, "steps")) {
+            if (step.has("movement")) {
+                check(Set.of("ALL", "LEFT", "THROUGH").contains(text(step, "movement")), "信号放行方向");
+            }
             for (JsonNode lane : array(step, "greenLanes")) {
                 check(lane.isTextual() && lanes.contains(lane.asText()), "信号相位车道");
             }

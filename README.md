@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U06 · Directional signal steps
+
+Each signal step in a snapshot can include `"movement":"THROUGH"` for straight and right turns or `"movement":"LEFT"` for left turns and permitted U-turns. Omitted values and `"ALL"` keep legacy lane-wide behavior. The API rejects other values. JSONB and history need no schema migration. Back up directional projects before rolling back a client. Older clients ignore these restrictions.
+
 ## Q02 · Install, recover and roll back
 
 Use the [clean build steps](../Frontend/README.md) or the package checks below. The application does not run Flyway. Prepare PostgreSQL with PostGIS and uuid-ossp, matching client tools, a UTF-8 database, and a provisioning role with extension privileges. Run these examples from Backend with Node 22 and PowerShell 7.4+. Supply PGHOST, PGPORT, PGUSER and PGPASSFILE privately for PostgreSQL tools. Check the target and keep the runtime account separate from the provisioning role where possible. Review ownership and grant the required schema, table and sequence privileges.
