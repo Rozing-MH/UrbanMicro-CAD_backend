@@ -2,6 +2,62 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## Q02 · Install, recover and roll back
+
+Use the [clean build steps](../Frontend/README.md) or the package checks below. The application does not run Flyway. Prepare PostgreSQL with PostGIS and uuid-ossp, matching client tools, a UTF-8 database, and a provisioning role with extension privileges. Run these examples from Backend with Node 22 and PowerShell 7.4+. Supply PGHOST, PGPORT, PGUSER and PGPASSFILE privately for PostgreSQL tools. Check the target and keep the runtime account separate from the provisioning role where possible. Review ownership and grant the required schema, table and sequence privileges.
+
+### Empty database only
+
+Generate the SQL from the [database design](docs/开发设计文档/数据库设计文档.md), inspect the new file, then run it once. Use a fresh output location. The tool refuses to overwrite a file.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+node scripts/schema.mjs init ../init-v27.sql
+# Review before applying to the empty urbanmicro database.
+psql -X -w -v ON_ERROR_STOP=1 -1 -d urbanmicro -f ../init-v27.sql
+psql -X -w -d urbanmicro -c "SELECT postgis_lib_version(), (SELECT count(*) FROM sys_user), (SELECT count(*) FROM prj_template WHERE user_id IS NULL)"
+```
+
+Expect zero users and nine shared templates. Check both extensions, five application tables, all six application triggers and the template owner foreign key. After setting the four runtime variables below, launch `java -jar target/urbanmicro-cad-backend-0.1.0.jar --spring.profiles.active=prod` from a clean directory with no local profile. Check /actuator/health for UP, verify that /api-docs is closed and perform the [browser checks](../Frontend/e2e/README.md). Keep access restricted until accounts and permissions are verified.
+
+### Existing V2.6, backup and recovery
+
+Stop writes, record versions, row counts, project history, template owners and active triggers. Protect backups as private data. Use unique output paths outside source control. Keep global roles, permissions, extension versions and operational settings separately. The following example uses the same server and roles for a separate recovery database. Run each step only after reviewing the previous result.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$backup = Join-Path $BackupDirectory ("urbanmicro-" + [guid]::NewGuid() + ".dump")
+pg_dump -w -Fc -f $backup urbanmicro
+pg_restore --list $backup
+createdb -w -T template0 urbanmicro_recovery
+pg_restore -w --exit-on-error --single-transaction -d urbanmicro_recovery $backup
+```
+
+Set `$BackupDirectory` to an existing protected directory first. Verify a complete restore before migration. Compare all five tables including JSONB, IDs, owners and versions. Check extensions, role grants, triggers and sequences. Rehearse on the restored copy with restricted access.
+
+Only if prj_template.user_id is absent **and every existing template is confirmed shareable**, generate `node scripts/schema.mjs upgrade-shared ../upgrade-v27.sql`, review it, then run `psql -X -w -v ON_ERROR_STOP=1 -1 -d urbanmicro_recovery -f ../upgrade-v27.sql`. For private rows, prepare a reviewed transaction that adds the column and maps owners before commit. Stop if ownership is unknown. Skip the change on V2.7. Verify the ON DELETE RESTRICT foreign key. The application retains legacy snapshot keys until the user saves a new version.
+
+After validation, apply the approved change during the write freeze or switch the JDBC URL to a verified, synchronized copy. Take a separate post-upgrade backup. Confirm login, history, a new snapshot with an incremented version, private template visibility and second-account denial on a test copy. Preserve the original database. For application rollback switch the web client back first, then the compatible jar with current settings. Keep V2.7 and its ownership column. For schema rollback restore the pre-upgrade backup into another empty database. Reconcile later writes and verify compatibility before switching traffic. Both tested jars require V2.7 for template access. Never drop the ownership column in place.
+
+### Fresh Compose option
+
+The base file uses a plain PostgreSQL image and has no schema bootstrap. For a **new project and empty volume only**, set Q02_POSTGIS_IMAGE to a reviewed PostgreSQL 17 image supporting PostGIS, uuid-ossp and the standard initialization directory. Set Q02_INIT_SQL to the absolute path of the reviewed init file. Supply POSTGRES_PASSWORD, JWT_SECRET and CORS_ALLOWED_ORIGINS externally. Use a unique project name with free ports, restrict host port access and check font availability. The base file publishes the database and Redis ports. Run only on an isolated host with appropriate network controls.
+
+```powershell
+$compose = @('compose','-p','urbanmicro-fresh','-f','docker-compose.yml','-f','docker-compose.fresh.yml')
+docker @compose config --quiet
+docker @compose up -d db redis
+docker @compose ps
+# Verify database initialization, permissions and service health before starting app.
+docker @compose up -d --build app
+```
+
+Keep both files and the same environment for subsequent management. Initialization runs only on a new volume. If interrupted, inspect the isolated volume before retrying. Never reuse this procedure to migrate an existing volume. For backup inside Compose, use `docker @compose exec -T db pg_dump -U urbanmicro -Fc -f /tmp/urbanmicro.dump urbanmicro` followed by `docker @compose cp db:/tmp/urbanmicro.dump $backup` with fresh paths and secure handling. Verify the copied archive, protect and retire temporary copies. Avoid piping a binary archive through text conversion.
+
+Q02 exercised Windows, standalone prod, local PostgreSQL and Chrome. The [override](docker-compose.fresh.yml) has a YAML contract test. Linux images, Docker Compose startup, Redis shared revocation, TLS, live migration and recovery time targets still require target-environment verification. K01 remains blocked pending external evidence.
+
 ## K01 · Configuration and startup
 
 Use JDK 21. Supply these settings at runtime through your environment or deployment secret store. Keep them out of source, shell history, build arguments and logs.
@@ -23,7 +79,7 @@ Run `mvn.cmd spring-boot:run` from Backend after injecting the four settings. Fo
 
 ### Package and verify
 
-From a fresh Backend checkout or isolated copy containing `pom.xml`, `src/main`, `src/test`, `docker-compose.yml`, `application-local.yml.example` and `scripts`, remove runtime overrides from the build environment. Use PowerShell to build and verify the package.
+From a fresh Backend checkout or isolated copy containing `pom.xml`, `src/main`, `src/test`, `docker-compose.yml`, `docker-compose.fresh.yml`, `application-local.yml.example` and `scripts`, remove runtime overrides from the build environment. Use PowerShell to build and verify the package.
 
 ```powershell
 mvn.cmd "-Dspring.profiles.active=test" package

@@ -1,0 +1,22 @@
+# Opt in only with a new Compose project and an empty PostgreSQL 17 volume.
+services:
+  db:
+    image: ${Q02_POSTGIS_IMAGE:?Provide a reviewed PostgreSQL 17 image with PostGIS and uuid-ossp}
+    volumes:
+      - type: bind
+        source: ${Q02_INIT_SQL:?Provide the absolute path of the generated V2.7 init SQL}
+        target: /docker-entrypoint-initdb.d/90-urbanmicro.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U urbanmicro -d urbanmicro &&
+          psql -XAt -U urbanmicro -d urbanmicro -c
+          "SELECT 1 FROM pg_trigger WHERE tgrelid='prj_project'::regclass
+          AND tgname='trg_project_version_increment' AND tgenabled='O'
+          AND EXISTS (SELECT user_id FROM prj_template LIMIT 1)"
+          | grep -qx 1
+      start_period: 60s

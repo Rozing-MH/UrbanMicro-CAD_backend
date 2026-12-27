@@ -72,6 +72,19 @@ class ReleaseConfigurationTest {
         assertThat(jwt.startsWith("${JWT_SECRET:?")).as("JWT secret").isTrue();
     }
 
+    @Test
+    void freshDatabaseRequiresExplicitImageAndExistingReadOnlySchema() {
+        Properties fresh = load("docker-compose.fresh.yml");
+        assertThat(fresh.getProperty("services.db.image")).startsWith("${Q02_POSTGIS_IMAGE:?");
+        String mount = "services.db.volumes[0].";
+        assertThat(fresh.getProperty(mount + "source")).startsWith("${Q02_INIT_SQL:?");
+        assertThat(fresh.getProperty(mount + "target")).isEqualTo("/docker-entrypoint-initdb.d/90-urbanmicro.sql");
+        assertThat(fresh.getProperty(mount + "read_only")).isEqualTo("true");
+        assertThat(fresh.getProperty(mount + "bind.create_host_path")).isEqualTo("false");
+        assertThat(fresh.getProperty("services.db.healthcheck.test[1]"))
+                .contains("trg_project_version_increment", "user_id FROM prj_template");
+    }
+
     private static Properties load(String path) {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new FileSystemResource(path));

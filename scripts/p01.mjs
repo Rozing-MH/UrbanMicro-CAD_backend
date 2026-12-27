@@ -1,11 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { once } from 'node:events'
+import { ddl, upgrade } from './schema.mjs'
 
 async function port() {
   const server = createServer().listen(0, '127.0.0.1')
@@ -16,16 +18,28 @@ async function port() {
   return port
 }
 
-// No external database or service URL is accepted. Only use the schema, never seed accounts.
 export async function withP01Backend(run, { prod = false } = {}) {
-  const jar = realpathSync(process.env.P01_JAR || new URL('../target/urbanmicro-cad-backend-0.1.0.jar', import.meta.url))
-  const design = readFileSync(new URL('../docs/开发设计文档/数据库设计文档.md', import.meta.url), 'utf8')
-  const start = design.indexOf('CREATE EXTENSION IF NOT EXISTS postgis;', design.indexOf('## 7. 完整建库脚本'))
-  const end = design.indexOf('-- 6. 初始化数据', start)
-  const schema = design.slice(start, end)
-  if (start < 0 || end < start || !schema.includes('CREATE TRIGGER trg_project_version_increment') || /INSERT INTO/i.test(schema)) {
-    throw Error('Expected PostgreSQL DDL without seed data')
-  }
+  return withCluster(async ({sql, serve}) => {
+    sql(ddl)
+    console.log('PostgreSQL | PostGIS', sql('SELECT current_setting(\'server_version\'), postgis_lib_version();'))
+    // Rehearse the documented upgrade on a legacy-shaped copy, leaving the fresh DDL intact.
+    if (sql(`
+      BEGIN;
+      CREATE SCHEMA legacy;
+      SET LOCAL search_path = legacy, public;
+      CREATE TABLE legacy.prj_template (LIKE public.prj_template INCLUDING DEFAULTS);
+      ALTER TABLE legacy.prj_template DROP COLUMN user_id;
+      INSERT INTO legacy.prj_template (name,category,snapshot_data) VALUES ('legacy','DIAMOND','{"topology":{}}');
+      ${upgrade}
+      SELECT count(*) FROM legacy.prj_template WHERE name='legacy' AND user_id IS NULL;
+      ROLLBACK;
+    `) !== '1') throw Error('Legacy template upgrade failed')
+    return serve('postgres', url => run(url, sql), {prod})
+  })
+}
+
+// Every command connects to this disposable loopback cluster, including restores.
+export async function withCluster(exercise) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(PG|SPRING_|SERVER_|JWT_|CORS_|REDIS_|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS)/i.test(key)))
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'urban-p01-'))
@@ -36,34 +50,45 @@ export async function withP01Backend(run, { prod = false } = {}) {
     stdio: cmd === 'pg_ctl' ? 'ignore' : 'pipe',
     cwd: dir, windowsHide: true, encoding: 'utf8', input, env: { ...env, PGCLIENTENCODING:'UTF8', PGPASSWORD:secret },
   })
-  let java
   try {
     writeFileSync(join(dir, 'pw'), secret + '\n', { mode: 0o600 })
     pg('initdb', ['-D', data, '-U', 'p01', '-A', 'scram-sha-256', '--pwfile=pw', '-E', 'UTF8', '--locale=C'])
     unlinkSync(join(dir, 'pw'))
     const dbPort = await port()
     pg('pg_ctl', ['-D', data, '-o', '-h 127.0.0.1 -p ' + dbPort, '-l', join(dir,'pg.log'), '-w', 'start'])
-    const sql = input => pg('psql', ['-XqAtw', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', String(dbPort), '-U', 'p01', '-d', 'postgres'], input).trim()
-    sql(schema)
-    console.log('PostgreSQL | PostGIS', sql('SELECT current_setting(\'server_version\'), postgis_lib_version();'))
-    // Rehearse the documented upgrade on a legacy-shaped copy, leaving the fresh DDL intact.
-    const migration = design.match(/^ALTER TABLE prj_template ADD COLUMN user_id [^;]+;/m)?.[0]
-    if (!migration || sql(`
-      BEGIN;
-      CREATE SCHEMA legacy;
-      SET LOCAL search_path = legacy, public;
-      CREATE TABLE legacy.prj_template (LIKE public.prj_template INCLUDING DEFAULTS);
-      ALTER TABLE legacy.prj_template DROP COLUMN user_id;
-      INSERT INTO legacy.prj_template (name,category,snapshot_data) VALUES ('legacy','DIAMOND','{"topology":{}}');
-      ${migration}
-      SELECT count(*) FROM legacy.prj_template WHERE name='legacy' AND user_id IS NULL;
-      ROLLBACK;
-    `) !== '1') throw Error('Legacy template upgrade failed')
+    const connection = ['-w', '-h', '127.0.0.1', '-p', String(dbPort), '-U', 'p01']
+    const sql = (input, database = 'postgres', atomic = false) =>
+      pg('psql', [...connection, '-XqAt', '-v', 'ON_ERROR_STOP=1', ...(atomic ? ['-1', '-f', '-'] : []), '-d', database], input).trim()
+    function backup(database, file) {
+      pg('pg_dump', [...connection, '-Fc', '-f', file, database])
+      pg('pg_restore', ['--list', file])
+    }
+    function restore(file, database) {
+      pg('createdb', [...connection, '-T', 'template0', database])
+      pg('pg_restore', [...connection, '--exit-on-error', '--single-transaction', '-d', database, file])
+    }
+    const serve = (database, run, options) =>
+      withApp({database, dbPort, dir, env, secret}, run, options)
+    return await exercise({sql, backup, restore, serve})
+  } finally {
+    if (existsSync(join(data,'postmaster.pid'))) pg('pg_ctl', ['-D',data,'-m','fast','-w','stop'])
+    if (resolve(dir) === realpathSync(dir) && dir.startsWith(join(realpathSync(tmpdir()), 'urban-p01-'))) {
+      // Windows can hold the working directory briefly after pg_ctl reports shutdown.
+      await rm(dir, {recursive:true, maxRetries:12, retryDelay:150})
+      console.log('P01 temporary cluster removed')
+    }
+  }
+}
+
+async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath} = {}) {
+  const jar = realpathSync(jarPath || process.env.P01_JAR || new URL('../target/urbanmicro-cad-backend-0.1.0.jar', import.meta.url))
+  let java
+  try {
     const apiPort = await port()
     const url = 'http://127.0.0.1:' + apiPort
     java = spawn('java', ['-jar', jar, '--server.address=127.0.0.1', '--server.port=' + apiPort,
       prod ? '--spring.profiles.active=prod' : '--spring.profiles.active=p01', '--spring.config.location=classpath:/application.yml',
-      '--spring.datasource.url=jdbc:postgresql://127.0.0.1:' + dbPort + '/postgres', '--spring.datasource.username=p01',
+      '--spring.datasource.url=jdbc:postgresql://127.0.0.1:' + dbPort + '/' + database, '--spring.datasource.username=p01',
     ], { cwd:dir, windowsHide:true, env: { ...env, SPRING_DATASOURCE_PASSWORD:secret, JWT_SECRET:randomBytes(48).toString('hex') } })
     let startupError
     java.on('error', err => { startupError = err })
@@ -72,7 +97,7 @@ export async function withP01Backend(run, { prod = false } = {}) {
     try {
       for (let i=0; i<120 && !startupError && java.exitCode === null; i++) {
         if (logs.includes('Started ') && (await fetch(url + '/actuator/health', {signal:AbortSignal.timeout(2000)}).catch(() => null))?.ok) {
-          return await run(url, sql)
+          return await run(url)
         }
         await sleep(500)
       }
@@ -86,11 +111,6 @@ export async function withP01Backend(run, { prod = false } = {}) {
       const exit = once(java, 'exit')
       java.kill()
       await exit
-    }
-    if (existsSync(join(data,'postmaster.pid'))) pg('pg_ctl', ['-D',data,'-m','fast','-w','stop'])
-    if (resolve(dir) === realpathSync(dir) && dir.startsWith(join(realpathSync(tmpdir()), 'urban-p01-'))) {
-      rmSync(dir, {recursive:true, maxRetries:5})
-      console.log('P01 temporary cluster removed')
     }
   }
 }
