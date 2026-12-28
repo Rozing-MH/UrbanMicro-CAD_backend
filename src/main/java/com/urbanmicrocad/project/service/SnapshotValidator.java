@@ -183,6 +183,14 @@ final class SnapshotValidator {
             check(lanes.contains(lane) && (!value.has("laneId") || lane.equals(text(value, "laneId"))), "车道限制引用");
             number(value.path("speedLimit"), "限速");
             array(value, "allowedVehicleTypes");
+            double previousEnd = 0;
+            for (JsonNode range : optionalArray(value, "markingRanges")) {
+                double start = number(range.path("start"), "标线起点");
+                double end = number(range.path("end"), "标线终点");
+                check(previousEnd <= start && start < end && end <= 1, "标线区间越界、逆序或重叠");
+                check(Set.of("SOLID_WHITE", "DASHED_WHITE", "NONE").contains(text(range, "type")), "分段标线类型");
+                previousEnd = end;
+            }
         }
         for (JsonNode c : flat ? optionalArray(group, "laneConnectors") : array(group, "laneConnectors")) {
             unique("车道连接器", text(c, "id"));

@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U29 · Partial lane markings
+
+Lane restrictions accept an optional `markingRanges` array. Each entry uses `start` and `end` fractions along the original segment and a `type` of SOLID_WHITE, DASHED_WHITE or NONE. Ranges must be ordered, non-overlapping and contained in [0, 1]. See the [snapshot example](docs/开发设计文档/系统详细设计说明书.md). Existing JSONB snapshots need no migration. Keep an export before switching to older clients, which ignore partial markings.
+
 ## U06 · Directional signal steps
 
 Each signal step in a snapshot can include `"movement":"THROUGH"` for straight and right turns or `"movement":"LEFT"` for left turns and permitted U-turns. Omitted values and `"ALL"` keep legacy lane-wide behavior. The API rejects other values. JSONB and history need no schema migration. Back up directional projects before rolling back a client. Older clients ignore these restrictions.
