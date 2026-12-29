@@ -69,6 +69,13 @@ final class SnapshotValidator {
             point(node.path("position"), "节点坐标");
             number(node.path("elevation"), "节点高程");
             for (JsonNode p : array(node, "polygonVertices")) point(p, "节点边界");
+            check(!node.has("hideStraightGuides") || node.get("hideStraightGuides").isBoolean(), "直行辅助线开关");
+            for (JsonNode line : optionalArray(node, "junctionLines")) {
+                check(Set.of("SOLID_WHITE", "DASHED_WHITE").contains(text(line, "type")), "路口标线线型");
+                point(line.path("start"), "路口标线起点");
+                point(line.path("end"), "路口标线终点");
+                if (line.has("control")) point(line.get("control"), "路口标线控制点");
+            }
             Set<String> ids = new HashSet<>();
             for (JsonNode ref : array(node, "connectedSegmentIds")) {
                 JsonNode segment = segments.get(ref.asText());

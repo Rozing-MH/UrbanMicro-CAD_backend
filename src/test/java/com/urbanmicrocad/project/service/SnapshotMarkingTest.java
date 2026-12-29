@@ -10,6 +10,38 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SnapshotMarkingTest {
     @Test
+    void checksJunctionLinesAndStraightVisibilityOnSaveAndHistoryRead() throws Exception {
+        var mapper = new ObjectMapper();
+        var topology = mapper.readTree("""
+            {"nodes":[{"id":"a","position":{"x":0,"y":0},"elevation":0,"polygonVertices":[],
+              "connectedSegmentIds":[]}],"segments":[]}
+            """);
+        var rules = mapper.readTree("{\"ruleSets\":[]}");
+        var node = (ObjectNode) topology.at("/nodes/0");
+        var request = new SaveSnapshotRequest(topology, rules, null);
+        SnapshotValidator.validate(request);
+        node.put("hideStraightGuides", true);
+        var line = node.putArray("junctionLines").addObject().put("type", "DASHED_WHITE");
+        line.putObject("start").put("x", -8).put("y", 1);
+        line.putObject("end").put("x", 1).put("y", -8);
+        SnapshotValidator.validate(request);
+        line.putObject("control").put("x", 1).put("y", 1);
+        line.put("type", "SOLID_WHITE");
+        SnapshotValidator.readHistory(topology, rules, "curve");
+        node.put("hideStraightGuides", "false");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
+        node.put("hideStraightGuides", false);
+        line.put("type", "AUTO");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
+        line.put("type", "DASHED_WHITE");
+        line.putObject("control").put("x", 3);
+        assertThatThrownBy(() -> SnapshotValidator.readHistory(topology, rules, "broken")).isInstanceOf(ApiException.class);
+        line.remove("control");
+        line.remove("start");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
+    }
+
+    @Test
     void validatesOptionalOrderedMarkingRanges() throws Exception {
         var mapper = new ObjectMapper();
         var topology = mapper.readTree("""

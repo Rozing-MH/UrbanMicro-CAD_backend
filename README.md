@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U37 · Junction markings
+
+Topology nodes accept optional `hideStraightGuides` and `junctionLines`. The [snapshot example](docs/开发设计文档/系统详细设计说明书.md) describes node-relative coordinates, line types and optional quadratic control points. The fields affect rendering only. Existing snapshots require no migration. Export a backup before rollback because older clients ignore both fields. Run SnapshotMarkingTest and the [two-version browser test](../Frontend/e2e/u37.mjs).
+
 ## U29 · Partial lane markings
 
 Lane restrictions accept an optional `markingRanges` array. Each entry uses `start` and `end` fractions along the original segment and a `type` of SOLID_WHITE, DASHED_WHITE or NONE. Ranges must be ordered, non-overlapping and contained in [0, 1]. See the [snapshot example](docs/开发设计文档/系统详细设计说明书.md). Existing JSONB snapshots need no migration. Keep an export before switching to older clients, which ignore partial markings.
