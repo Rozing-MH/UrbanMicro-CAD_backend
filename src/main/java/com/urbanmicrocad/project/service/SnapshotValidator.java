@@ -75,6 +75,10 @@ final class SnapshotValidator {
                 point(line.path("start"), "路口标线起点");
                 point(line.path("end"), "路口标线终点");
                 if (line.has("control")) point(line.get("control"), "路口标线控制点");
+                if (line.has("control2")) {
+                    check(line.has("control"), "路口标线缺少第一控制点");
+                    point(line.get("control2"), "路口标线第二控制点");
+                }
             }
             Set<String> ids = new HashSet<>();
             for (JsonNode ref : array(node, "connectedSegmentIds")) {

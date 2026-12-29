@@ -2,9 +2,9 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
-## U37 · Junction markings
+## U37–U38 · Junction markings
 
-Topology nodes accept optional `hideStraightGuides` and `junctionLines`. The [snapshot example](docs/开发设计文档/系统详细设计说明书.md) describes node-relative coordinates, line types and optional quadratic control points. The fields affect rendering only. Existing snapshots require no migration. Export a backup before rollback because older clients ignore both fields. Run SnapshotMarkingTest and the [two-version browser test](../Frontend/e2e/u37.mjs).
+Topology nodes accept optional `hideStraightGuides` and `junctionLines`. The [snapshot examples](docs/开发设计文档/系统详细设计说明书.md) describe node-relative coordinates and line types. Manual curves use `control`. Automatic turns also include `control2`, which requires `control`. The fields affect rendering only. Existing snapshots require no migration. Export a backup before rollback because U37 clients render cubic turns as quadratic curves. Run SnapshotMarkingTest and the [two-version browser test](../Frontend/e2e/u37.mjs).
 
 ## U29 · Partial lane markings
 

@@ -28,6 +28,15 @@ class SnapshotMarkingTest {
         line.putObject("control").put("x", 1).put("y", 1);
         line.put("type", "SOLID_WHITE");
         SnapshotValidator.readHistory(topology, rules, "curve");
+        line.putObject("control2").put("x", 1).put("y", -3);
+        SnapshotValidator.validate(request);
+        SnapshotValidator.readHistory(topology, rules, "automatic-turn");
+        var first = line.remove("control");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
+        line.set("control", first);
+        line.putObject("control2").put("x", 3);
+        assertThatThrownBy(() -> SnapshotValidator.readHistory(topology, rules, "broken-turn")).isInstanceOf(ApiException.class);
+        line.remove("control2");
         node.put("hideStraightGuides", "false");
         assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
         node.put("hideStraightGuides", false);
