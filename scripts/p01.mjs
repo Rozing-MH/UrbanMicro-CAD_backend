@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { once } from 'node:events'
-import { ddl, upgrade } from './schema.mjs'
+import { ddl, upgrade, sections } from './schema.mjs'
 
 async function port() {
   const server = createServer().listen(0, '127.0.0.1')
@@ -34,6 +34,8 @@ export async function withP01Backend(run, { prod = false } = {}) {
       SELECT count(*) FROM legacy.prj_template WHERE name='legacy' AND user_id IS NULL;
       ROLLBACK;
     `) !== '1') throw Error('Legacy template upgrade failed')
+    // Project-only suites still draw roads. Supply the same idempotent system catalog without seeding scenes.
+    sql(sections,'postgres',true)
     return serve('postgres', url => run(url, sql), {prod})
   })
 }

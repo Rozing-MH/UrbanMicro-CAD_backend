@@ -11,6 +11,6 @@ await withP01Backend(async (url, sql) => {
   assert.ok([401, 403, 404].includes((await fetch(url + '/api-docs')).status), 'OpenAPI exposed')
   sql(seed)
   assert.equal(sql('SELECT count(*) FROM sys_user'), '0')
-  assert.equal(sql('SELECT count(*) FROM prj_template'), '9')
-  console.log('K01 prod: healthy, API docs closed, no seed users, 9 templates')
+  assert.equal(sql('SELECT count(*) FROM prj_template'), '36')
+  console.log('K01 prod: healthy, API docs closed, no seed users, 9 scenes and 27 road sections')
 }, {prod: true})

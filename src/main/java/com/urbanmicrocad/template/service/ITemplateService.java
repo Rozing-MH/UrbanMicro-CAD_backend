@@ -42,12 +42,12 @@ public interface ITemplateService {
     void deleteCustomTemplate(CurrentUser user, UUID id);
 
     /**
-     * ROAD_SECTION 断面模板列表（后端内置数据）。
+     * ROAD_SECTION 断面模板列表（PostgreSQL 中有效的系统记录）。
      */
     List<TemplateDTO> listCrossSectionTemplates();
 
     /**
-     * 断面 profile 列表（前端 fallback 接口）。
+     * 断面 profile 列表（兼容接口）。
      */
     List<JsonNode> listCrossSections();
 

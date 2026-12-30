@@ -2,6 +2,18 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## P04-A · System road sections
+
+Fresh installations already include the 27 profiles in the [database design](docs/开发设计文档/数据库设计文档.md). For an existing database, finish the V2.7 ownership migration below, take a backup and restore it to an isolated database first. Generate and review the upgrade file from this checkout. Run the following against the restored copy before applying it to the intended deployment.
+
+```powershell
+node scripts/schema.mjs upgrade-sections ../p04-sections.sql
+psql -X -w -v ON_ERROR_STOP=1 -d urbanmicro_recovery -f ../p04-sections.sql
+psql -X -w -d urbanmicro_recovery -c "SELECT count(*) FROM prj_template WHERE category='ROAD_SECTION' AND user_id IS NULL AND NOT is_deleted"
+```
+
+Use autocommit for the initial enum extension. Omit `-1` for this upgrade because the new enum value must commit before use. The index and seed run together in the next transaction. Existing template UUIDs keep their current contents. Confirm the expected 27 active system profiles on a standard installation. Deploy the matching backend and frontend together. Verify `GET /api/templates?category=ROAD_SECTION` and load the Bayi sample. On rollback, restore the backup into a separate database and switch both applications back together. Keep newer project writes for reconciliation. Run `node scripts/p04.mjs` with PG_BIN set to the PostgreSQL bin directory to rehearse installation, repeated upgrade and restore in a disposable cluster.
+
 ## U37–U38 · Junction markings
 
 Topology nodes accept optional `hideStraightGuides` and `junctionLines`. The [snapshot examples](docs/开发设计文档/系统详细设计说明书.md) describe node-relative coordinates and line types. Manual curves use `control`. Automatic turns also include `control2`, which requires `control`. The fields affect rendering only. Existing snapshots require no migration. Export a backup before rollback because U37 clients render cubic turns as quadratic curves. Run SnapshotMarkingTest and the [two-version browser test](../Frontend/e2e/u37.mjs).
@@ -31,7 +43,7 @@ psql -X -w -v ON_ERROR_STOP=1 -1 -d urbanmicro -f ../init-v27.sql
 psql -X -w -d urbanmicro -c "SELECT postgis_lib_version(), (SELECT count(*) FROM sys_user), (SELECT count(*) FROM prj_template WHERE user_id IS NULL)"
 ```
 
-Expect zero users and nine shared templates. Check both extensions, five application tables, all six application triggers and the template owner foreign key. After setting the four runtime variables below, launch `java -jar target/urbanmicro-cad-backend-0.1.0.jar --spring.profiles.active=prod` from a clean directory with no local profile. Check /actuator/health for UP, verify that /api-docs is closed and perform the [browser checks](../Frontend/e2e/README.md). Keep access restricted until accounts and permissions are verified.
+Expect zero users and 36 shared records (nine scenes and 27 system road sections). Check both extensions, five application tables, all six application triggers and the template owner foreign key. After setting the four runtime variables below, launch `java -jar target/urbanmicro-cad-backend-0.1.0.jar --spring.profiles.active=prod` from a clean directory with no local profile. Check /actuator/health for UP, verify that /api-docs is closed and perform the [browser checks](../Frontend/e2e/README.md). Keep access restricted until accounts and permissions are verified.
 
 ### Existing V2.6, backup and recovery
 
