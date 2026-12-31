@@ -60,6 +60,7 @@ final class SnapshotValidator {
     }
 
     private SnapshotValidator(JsonNode topology) {
+        if (topology.has("environment")) checkEnvironment(topology.path("environment"));
         nodes = index(array(topology, "nodes"), "节点");
         segments = index(array(topology, "segments"), "路段");
         var laneData = index(optionalArray(topology, "lanes"), "车道");
@@ -274,6 +275,40 @@ final class SnapshotValidator {
         String id = text(item, "nodeId");
         check(nodes.containsKey(id) && (expected == null || expected.equals(id)), "规则节点引用");
         return id;
+    }
+
+    // U74 每格 2 m。限制包围盒，避免用很少的行段触发超大地面纹理分配。
+    private static void checkEnvironment(JsonNode layer) {
+        check(layer.path("autoBuildings").isBoolean() && layer.path("autoRiver").isBoolean(), "环境背景开关");
+        var areas = array(layer, "areas");
+        var spans = array(layer, "spans");
+        check(areas.size() <= 64 && spans.size() <= 30000, "环境图层容量");
+        Set<Integer> ids = new HashSet<>();
+        for (var area : areas) {
+            var id = area.path("id");
+            check(id.isIntegralNumber() && id.canConvertToInt() && id.intValue() >= 1 && id.intValue() <= 64
+                && ids.add(id.intValue()), "环境区域标识");
+            check(Set.of("BLOCK", "RIVER").contains(text(area, "kind")) && text(area, "name").length() <= 24,
+                "环境区域类型或名称");
+        }
+        Set<Integer> used = new HashSet<>();
+        int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE, lastY = Integer.MIN_VALUE, lastEnd = 0;
+        for (var span : spans) {
+            check(span.isArray() && span.size() == 4, "环境行段格式");
+            for (var n : span) {
+                check(n.isIntegralNumber() && n.canConvertToInt() && Math.abs(n.longValue()) <= 500000, "环境行段坐标");
+            }
+            int y = span.get(0).intValue(), x = span.get(1).intValue(), end = span.get(2).intValue();
+            int id = span.get(3).intValue();
+            check(x < end && (y > lastY || (y == lastY && x >= lastEnd)), "环境行段顺序或重叠");
+            if (id != 0) used.add(id);
+            min = Math.min(min, x);
+            max = Math.max(max, end);
+            lastY = y;
+            lastEnd = end;
+            check(max - min <= 2048 && y - spans.get(0).get(0).intValue() < 2048, "环境范围超过 4096 米");
+        }
+        check(used.equals(ids), "环境区域引用");
     }
 
     private static boolean touches(JsonNode segment, String id) {

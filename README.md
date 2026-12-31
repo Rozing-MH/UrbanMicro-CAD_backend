@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U74 · Editable blocks and rivers
+
+Project snapshots can include [topologyData.environment](docs/开发设计文档/系统详细设计说明书.md). The existing JSONB columns store named areas and sparse rows. No schema change is required. An absent layer preserves the previous automatic background. Export a copy before downgrading because older clients omit this field on save. Run SnapshotEnvironmentTest and the [U74 browser round trip](../Frontend/e2e/README.md) against the matching jar.
+
 ## P04-C/D/E · PostgreSQL catalog and project data
 
 U71 revises the Ganzhou bridge interchange. The catalog upgrade below replaces only the unchanged 26-segment system snapshot with its 39-segment successor. The original ID, name, category and entire JSONB value must match. The upgrade skips edited, private and deleted rows. Reload the template in the updated frontend to use the new layout. Existing projects and history keep their saved data. See [U71 regression](../Frontend/e2e/u71.mjs).
