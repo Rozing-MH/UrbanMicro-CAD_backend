@@ -22,7 +22,8 @@ public class ReportConverter {
             avgDelay == null ? null : LosCalculator.losGrade(avgDelay),
             avgDelay,
             configInt(report, "projectVersion"),
-            configInt(report, "windowEnd")
+            configInt(report, "windowEnd"),
+            report.getFlightLineData() == null ? 0 : report.getFlightLineData().path("samples").size()
         );
     }
 

@@ -1,0 +1,142 @@
+{
+  "riverSections": [
+    [
+      -1300,
+      82,
+      304
+    ],
+    [
+      -730,
+      40,
+      353
+    ],
+    [
+      -290,
+      63,
+      313
+    ],
+    [
+      20,
+      47,
+      332
+    ],
+    [
+      245,
+      56,
+      310
+    ],
+    [
+      515,
+      126,
+      362
+    ],
+    [
+      810,
+      63,
+      324
+    ],
+    [
+      1370,
+      91,
+      395
+    ]
+  ],
+  "simulation": {
+    "idm": {
+      "desiredSpeed": 13.9,
+      "safeTimeHeadway": 1.5,
+      "minGap": 2,
+      "maxAcceleration": 1.4,
+      "comfortableDeceleration": 2,
+      "delta": 4
+    },
+    "mobil": {
+      "bSafe": 3,
+      "politenessFactor": 0.2,
+      "threshold": 0.1,
+      "biasRight": 0.3
+    },
+    "flow": 360,
+    "mix": {
+      "ratios": [
+        {
+          "type": "CAR",
+          "ratio": 0.82
+        },
+        {
+          "type": "BUS",
+          "ratio": 0.06
+        },
+        {
+          "type": "TRUCK",
+          "ratio": 0.08
+        },
+        {
+          "type": "BIKE",
+          "ratio": 0.04
+        },
+        {
+          "type": "TRAM",
+          "ratio": 0
+        }
+      ]
+    },
+    "duration": 3600,
+    "specs": {
+      "CAR": {
+        "type": "CAR",
+        "maxSpeed": 60,
+        "length": 4.5,
+        "width": 1.8,
+        "acceleration": 2.5,
+        "comfortableDeceleration": 2.0
+      },
+      "BUS": {
+        "type": "BUS",
+        "maxSpeed": 50,
+        "length": 12.0,
+        "width": 2.5,
+        "acceleration": 1.5,
+        "comfortableDeceleration": 1.5
+      },
+      "TRUCK": {
+        "type": "TRUCK",
+        "maxSpeed": 50,
+        "length": 8.0,
+        "width": 2.5,
+        "acceleration": 1.2,
+        "comfortableDeceleration": 1.5
+      },
+      "BIKE": {
+        "type": "BIKE",
+        "maxSpeed": 25,
+        "length": 1.8,
+        "width": 0.6,
+        "acceleration": 1.5,
+        "comfortableDeceleration": 2.0
+      },
+      "TRAM": {
+        "type": "TRAM",
+        "maxSpeed": 40,
+        "length": 20.0,
+        "width": 2.5,
+        "acceleration": 1.0,
+        "comfortableDeceleration": 1.2
+      }
+    },
+    "seed": 1972,
+    "speedLimit": 50,
+    "firstStep": {
+      "minGreenTime": 10,
+      "maxGreenTime": 30,
+      "yellowTime": 3,
+      "allRedTime": 1
+    },
+    "nextStep": {
+      "minGreenTime": 30,
+      "maxGreenTime": 60,
+      "yellowTime": 3,
+      "allRedTime": 2
+    }
+  }
+}

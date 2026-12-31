@@ -50,7 +50,7 @@ export async function withCluster(exercise) {
   const pg = (cmd, args, input) => execFileSync(process.env.PG_BIN ? join(process.env.PG_BIN, cmd) : cmd, args, {
     // On Windows the postmaster can inherit pg_ctl's pipes and keep execFileSync waiting.
     stdio: cmd === 'pg_ctl' ? 'ignore' : 'pipe',
-    cwd: dir, windowsHide: true, encoding: 'utf8', input, env: { ...env, PGCLIENTENCODING:'UTF8', PGPASSWORD:secret },
+    cwd: dir, windowsHide: true, encoding: 'utf8', maxBuffer: 16*1024*1024, input, env: { ...env, PGCLIENTENCODING:'UTF8', PGPASSWORD:secret },
   })
   try {
     writeFileSync(join(dir, 'pw'), secret + '\n', { mode: 0o600 })
@@ -61,13 +61,13 @@ export async function withCluster(exercise) {
     const connection = ['-w', '-h', '127.0.0.1', '-p', String(dbPort), '-U', 'p01']
     const sql = (input, database = 'postgres', atomic = false) =>
       pg('psql', [...connection, '-XqAt', '-v', 'ON_ERROR_STOP=1', ...(atomic ? ['-1', '-f', '-'] : []), '-d', database], input).trim()
-    function backup(database, file) {
-      pg('pg_dump', [...connection, '-Fc', '-f', file, database])
+    function backup(database, file, {privateSchema=false}={}) {
+      pg('pg_dump', [...connection, ...(privateSchema ? ['--schema=urbanmicro','--no-owner','--no-acl'] : []), '-Fc', '-f', file, database])
       pg('pg_restore', ['--list', file])
     }
-    function restore(file, database) {
-      pg('createdb', [...connection, '-T', 'template0', database])
-      pg('pg_restore', [...connection, '--exit-on-error', '--single-transaction', '-d', database, file])
+    function restore(file, database, {privateSchema=false}={}) {
+      if (!privateSchema) pg('createdb', [...connection, '-T', 'template0', database])
+      pg('pg_restore', [...connection, ...(privateSchema ? ['--no-owner','--no-acl'] : []), '--exit-on-error', '--single-transaction', '-d', database, file])
     }
     const serve = (database, run, options) =>
       withApp({database, dbPort, dir, env, secret}, run, options)
@@ -82,7 +82,7 @@ export async function withCluster(exercise) {
   }
 }
 
-async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath} = {}) {
+async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath, privateSchema = false} = {}) {
   const jar = realpathSync(jarPath || process.env.P01_JAR || new URL('../target/urbanmicro-cad-backend-0.1.0.jar', import.meta.url))
   let java
   try {
@@ -90,7 +90,8 @@ async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, 
     const url = 'http://127.0.0.1:' + apiPort
     java = spawn('java', ['-jar', jar, '--server.address=127.0.0.1', '--server.port=' + apiPort,
       prod ? '--spring.profiles.active=prod' : '--spring.profiles.active=p01', '--spring.config.location=classpath:/application.yml',
-      '--spring.datasource.url=jdbc:postgresql://127.0.0.1:' + dbPort + '/' + database, '--spring.datasource.username=p01',
+      '--spring.datasource.url=jdbc:postgresql://127.0.0.1:' + dbPort + '/' + database +
+        (privateSchema ? '?currentSchema=urbanmicro,extensions' : ''), '--spring.datasource.username=p01',
     ], { cwd:dir, windowsHide:true, env: { ...env, SPRING_DATASOURCE_PASSWORD:secret, JWT_SECRET:randomBytes(48).toString('hex') } })
     let startupError
     java.on('error', err => { startupError = err })

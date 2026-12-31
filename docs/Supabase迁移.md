@@ -1,0 +1,57 @@
+# P04-C/D/E · 业务数据清单与 Supabase 迁移
+
+2026-12-31。本地 PostgreSQL 18.4、PostGIS 3.6.2 已演练。用户已有的 Supabase 项目尚未连接，须先核对版本、扩展、权限和现有对象，决定切换窗口。
+
+## 数据归属
+
+| 数据 | PostgreSQL 与访问方式 |
+| --- | --- |
+| 登录与归属 | sys_user 存本应用账号。由后端认证，浏览器只保存登录令牌。已有 Supabase Auth 账号不自动合并。 |
+| 系统断面 | prj_template 中 49 条 ROAD_SECTION，user_id 为空。GET /api/templates?category=ROAD_SECTION 返回完整断面，profile.id 唯一且稳定。 |
+| 系统样例 | 同表 12 条，合计 22 个变体。GET /api/templates 返回可见清单，GET /api/templates/{id} 取变体、线位、高程、信控、车道连接和车流。按 profileId 解析断面，再生成车道与半边。 |
+| 系统预设 | 同表一条 SYSTEM_CONFIG，按分类读取。含车辆规格和配比、IDM、MOBIL、发车量、时长、随机种子、信号初值、限速与示意岸线。 |
+| 个人模板 | 同表 CUSTOM 按 user_id 隔离。系统样例只能引用系统断面。 |
+| 工程与历史 | prj_project 与 prj_snapshot 保存完整断面、路网、规则、OD、车型配比与 ruleData.simulation。保存、另存和旧版恢复均沿用工程版本机制。旧工程缺少仿真参数时使用库内预设。 |
+| 评估与轨迹 | rpt_evaluation_report 按工程与版本归档。用户选择「导出 PDF 并归档」时写入所选完整 5 秒窗的指标、截图和 flight_line_data，含轨迹采样、统计与参数。旧记录没有轨迹时仍可下载已有报告。 |
+
+编辑中未保存的操作、逐帧播放缓存、撤销栈和导出文件不作为数据库记录。普通 CSV 下载不会自动归档。沿用 2,100,000 字节请求上限和 2,000,000 字符报告 JSON 限制，超限须缩减数据后重试。高密度长时间全量轨迹另需分批存储设计。
+
+## 更新模板
+
+1. 在[后端部署目录](../scripts/catalog)先登记断面。固定模板 UUID 与 profile.id，检查方向、宽度、车道类型、进口转向及匝道接合属性。新样例在清单和变体中仅写 profileId。前端无需同步一份数据。
+2. 运行 [SQL 生成器](../scripts/schema.mjs) 和 [P04 回归](../scripts/p04.mjs)。生成器与系统样例写入触发器拒绝内嵌或未登记断面。数据库管理员先安装断面，再写样例。删除断面前核查引用。如断面被停用，重新加载关联样例会报错，当前工程保持不变。
+3. 新库用 init，已有库按 [README](../README.md) 先备份、核对归属、在副本上执行 upgrade-catalog。枚举扩展单独提交，升级文件禁止套外层单事务。legacy-scenes.sql 仅在迁移中识别原始九条数据。原样匹配才转换，保留 UUID、个人模板和历史。重复安装跳过已有键，修改已发布模板应另写带旧值条件的迁移，先确认库内编辑。刷新后重新加载样例查验。
+
+## 已有云项目的迁移步骤
+
+1. 先在本地或独立演练项目操作。确认项目、数据库名、PostgreSQL 主版本、空闲容量和回退备份。检查扩展及命名空间。若目标低于源库主版本，不直接跨版本恢复，先在与目标同版本的空库验证 DDL 与数据转换。
+
+   ```sql
+   SELECT current_database(), current_user, version();
+   SELECT extname, extversion, extnamespace::regnamespace FROM pg_extension;
+   SELECT to_regnamespace('urbanmicro'), to_regnamespace('extensions');
+   ```
+
+2. 使用 [Supabase 数据库连接说明](https://supabase.com/docs/guides/database/connecting-to-postgres) 中的直连信息。仅 IPv4 环境核对会话池连接，迁移不用事务池。使用 TLS、可信 CA 和 verify-full。凭据放入私有连接配置或密钥管理，禁止写入前端或提交。已有业务、auth 和 storage 保持原样。
+3. 本方案要求独立 urbanmicro schema，预装 [PostGIS](https://supabase.com/docs/guides/database/extensions/postgis)，演练使用 extensions。已有扩展位置不同时先调整并验证 search_path，保留原扩展。若 urbanmicro 已存在，停止导入并制定单独的合并映射。按 [Data API 权限说明](https://supabase.com/docs/guides/database/hardening-data-api) 将业务 schema 排除在暴露列表外，检查 PUBLIC、anon、authenticated 及默认授权。使用专用应用角色，授予必要的 schema USAGE、表读写及函数执行权限。
+4. **迁移本地数据**时停写、备份双方，并在独立副本恢复验证。下方命令仅适用于已隔离到 urbanmicro 的源库。若旧库在 public，先在副本中盘点五表及关联枚举、序列、索引、函数和触发器，迁入独立 schema 后复查函数搜索路径与归属。禁止直接导入整个 public。预先设置只指向已确认目标的本地 libpq 服务名及新的受保护备份路径。
+
+   ```powershell
+   $ErrorActionPreference = 'Stop'
+   $PSNativeCommandUseErrorActionPreference = $true
+   $backup = Join-Path $BackupDirectory ("urbanmicro-" + [guid]::NewGuid() + ".dump")
+   pg_dump -w -Fc --schema=urbanmicro --no-owner --no-acl --dbname=service=urban_source -f $backup
+   pg_restore --list $backup
+   # 先审阅对象列表，确认目标中不存在 urbanmicro。
+   pg_restore -w --exit-on-error --single-transaction --no-owner --no-acl --dbname=service=urban_trial $backup
+   ```
+
+5. **仅需空白安装**时，另选 init-private。先审阅文件，再在没有 urbanmicro 的目标以单事务运行。此路径与上述整 schema 恢复二选一。两条路径均须核验并重新授予运行角色权限。
+
+   ```powershell
+   node scripts/schema.mjs init-private ../private-new.sql
+   psql -X -w -v ON_ERROR_STOP=1 -1 -d service=urban_trial -f ../private-new.sql
+   ```
+
+6. 复核五表行数、UUID、版本、模板归属、七个触发器和 JSONB 内容。确认无关表未改。让后端 JDBC 连接选择 currentSchema=urbanmicro,extensions，并验证连接初始搜索路径。复测原账号登录、新账号隔离、断面、两桥、历史、仿真和报告。通过后再安排正式停写、最终同步及切换。
+7. 保留切换前的应用、原库及备份。发生异常先停写并保存新增数据，将两端与连接切回匹配版本，核对增量后再恢复服务。避免覆盖已有云库或回滚整个共享项目。

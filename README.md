@@ -2,17 +2,21 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
-## P04-A · System road sections
+## P04-C/D/E · PostgreSQL catalog and project data
 
-Fresh installations already include the 27 profiles in the [database design](docs/开发设计文档/数据库设计文档.md). For an existing database, finish the V2.7 ownership migration below, take a backup and restore it to an isolated database first. Generate and review the upgrade file from this checkout. Run the following against the restored copy before applying it to the intended deployment.
+Deploy both applications together. The runtime reads PostgreSQL through Spring. [Seed files](scripts/catalog) are deployment inputs. Add a system profile there first, install it and refer to its stable profileId in scenes. A fresh database contains 49 sections, 12 assets with 22 variants, one settings row and no users. The scene trigger checks system writes for unknown or embedded profiles. Use PostgreSQL 14 or later for CREATE OR REPLACE TRIGGER.
+
+Back up the existing database and rehearse on a restored copy. Finish the V2.7 ownership step below first if needed. From Backend, generate and inspect a new file. Select the application schema explicitly if outside public.
 
 ```powershell
-node scripts/schema.mjs upgrade-sections ../p04-sections.sql
-psql -X -w -v ON_ERROR_STOP=1 -d urbanmicro_recovery -f ../p04-sections.sql
-psql -X -w -d urbanmicro_recovery -c "SELECT count(*) FROM prj_template WHERE category='ROAD_SECTION' AND user_id IS NULL AND NOT is_deleted"
+node scripts/schema.mjs upgrade-catalog ../p04-catalog.sql
+psql -X -w -v ON_ERROR_STOP=1 -d urbanmicro_recovery -f ../p04-catalog.sql
+psql -X -w -d urbanmicro_recovery -c "SELECT category,count(*) FROM prj_template WHERE user_id IS NULL AND NOT is_deleted GROUP BY category"
 ```
 
-Use autocommit for the initial enum extension. Omit `-1` for this upgrade because the new enum value must commit before use. The index and seed run together in the next transaction. Existing template UUIDs keep their current contents. Confirm the expected 27 active system profiles on a standard installation. Deploy the matching backend and frontend together. Verify `GET /api/templates?category=ROAD_SECTION` and load the Bayi sample. On rollback, restore the backup into a separate database and switch both applications back together. Keep newer project writes for reconciliation. Run `node scripts/p04.mjs` with PG_BIN set to the PostgreSQL bin directory to rehearse installation, repeated upgrade and restore in a disposable cluster.
+Use psql autocommit for the enum extensions. Omit -1 for upgrade-catalog. The remaining changes run in a transaction. The former upgrade-sections alias now installs the full catalog. Exact matches to the nine original factory scenes retain their UUIDs and get reference-based snapshots. Edited or private rows are preserved. Review any name collisions and soft-deleted rows before cutover. Never mix the new database with an older client. Restore the matching backup separately to roll back, retaining post-backup writes for reconciliation.
+
+Run node scripts/p04.mjs with PG_BIN and P01_JAR set for a disposable upgrade and recovery rehearsal. See [data inventory and Supabase migration](docs/Supabase迁移.md) for schema selection, restore and rollback.
 
 ## U37–U38 · Junction markings
 
@@ -43,7 +47,7 @@ psql -X -w -v ON_ERROR_STOP=1 -1 -d urbanmicro -f ../init-v27.sql
 psql -X -w -d urbanmicro -c "SELECT postgis_lib_version(), (SELECT count(*) FROM sys_user), (SELECT count(*) FROM prj_template WHERE user_id IS NULL)"
 ```
 
-Expect zero users and 36 shared records (nine scenes and 27 system road sections). Check both extensions, five application tables, all six application triggers and the template owner foreign key. After setting the four runtime variables below, launch `java -jar target/urbanmicro-cad-backend-0.1.0.jar --spring.profiles.active=prod` from a clean directory with no local profile. Check /actuator/health for UP, verify that /api-docs is closed and perform the [browser checks](../Frontend/e2e/README.md). Keep access restricted until accounts and permissions are verified.
+Expect zero users and 62 shared records (12 scenes, 49 system road sections and one settings row). Check both extensions, five application tables, all seven application triggers and the template owner foreign key. After setting the four runtime variables below, launch `java -jar target/urbanmicro-cad-backend-0.1.0.jar --spring.profiles.active=prod` from a clean directory with no local profile. Check /actuator/health for UP, verify that /api-docs is closed and perform the [browser checks](../Frontend/e2e/README.md). Keep access restricted until accounts and permissions are verified.
 
 ### Existing V2.6, backup and recovery
 
@@ -63,7 +67,7 @@ Set `$BackupDirectory` to an existing protected directory first. Verify a comple
 
 Only if prj_template.user_id is absent **and every existing template is confirmed shareable**, generate `node scripts/schema.mjs upgrade-shared ../upgrade-v27.sql`, review it, then run `psql -X -w -v ON_ERROR_STOP=1 -1 -d urbanmicro_recovery -f ../upgrade-v27.sql`. For private rows, prepare a reviewed transaction that adds the column and maps owners before commit. Stop if ownership is unknown. Skip the change on V2.7. Verify the ON DELETE RESTRICT foreign key. The application retains legacy snapshot keys until the user saves a new version.
 
-After validation, apply the approved change during the write freeze or switch the JDBC URL to a verified, synchronized copy. Take a separate post-upgrade backup. Confirm login, history, a new snapshot with an incremented version, private template visibility and second-account denial on a test copy. Preserve the original database. For application rollback switch the web client back first, then the compatible jar with current settings. Keep V2.7 and its ownership column. For schema rollback restore the pre-upgrade backup into another empty database. Reconcile later writes and verify compatibility before switching traffic. Both tested jars require V2.7 for template access. Never drop the ownership column in place.
+Run upgrade-catalog as described above. After validation, apply the approved changes during the write freeze or switch the JDBC URL to a verified, synchronized copy. Take a separate post-upgrade backup. Confirm login, history, a new snapshot with an incremented version, private template visibility and second-account denial on a test copy. Preserve the original database. When reverting across P04-C, switch both applications to the matching backup together. For schema rollback restore the pre-upgrade backup into another empty database. Reconcile later writes and verify compatibility before switching traffic. Both tested jars require V2.7 for template access. Never drop the ownership column in place.
 
 ### Fresh Compose option
 

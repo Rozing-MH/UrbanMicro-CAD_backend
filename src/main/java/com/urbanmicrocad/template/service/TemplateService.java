@@ -30,6 +30,8 @@ public class TemplateService implements ITemplateService {
         "TURBINE",
         "DIAMOND",
         "ROUNDABOUT",
+        "BRIDGE_INTERCHANGE",
+        "VIADUCT",
         "CUSTOM"
     );
 
@@ -48,12 +50,18 @@ public class TemplateService implements ITemplateService {
         if (ROAD_SECTION_CATEGORY.equals(category)) {
             return listCrossSectionTemplates();
         }
+        if ("SYSTEM_CONFIG".equals(category)) {
+            return templateMapper.selectList(activeTemplateQuery()
+                    .isNull(ProjectTemplate::getUserId)
+                    .apply("category = 'SYSTEM_CONFIG'"))
+                .stream().map(templateConverter::toDto).toList();
+        }
         if (category != null && !category.isBlank() && !VALID_CATEGORIES.contains(category)) {
             return List.of();
         }
         // 未指定分类时维持原样例列表契约，断面由专门的分类查询返回。
         LambdaQueryWrapper<ProjectTemplate> query = activeTemplateQuery()
-            .apply("category <> 'ROAD_SECTION'");
+            .apply("category NOT IN ('ROAD_SECTION','SYSTEM_CONFIG')");
         if (category != null && !category.isBlank()) {
             // Wrapper 条件不会沿用实体上的枚举处理器，PostgreSQL 不能直接比较 enum 和 varchar。
             query.apply("category = {0,typeHandler=com.urbanmicrocad.common.config.PgEnumTypeHandler}", category);
@@ -67,7 +75,20 @@ public class TemplateService implements ITemplateService {
         }
         return templateMapper.selectList(query).stream()
             .map(templateConverter::toDto)
+            .map(this::summary)
             .toList();
+    }
+
+    // Lists carry only catalog metadata. Full variants are returned by the UUID detail endpoint.
+    private TemplateDTO summary(TemplateDTO dto) {
+        if (!(dto.snapshotData() instanceof ObjectNode data) || !data.has("variants")) {
+            return dto;
+        }
+        ObjectNode metadata = objectMapper.createObjectNode();
+        for (String field : List.of("key", "counts", "detail", "roads", "viewBox", "river")) {
+            if (data.has(field)) metadata.set(field, data.get(field));
+        }
+        return new TemplateDTO(dto.id(), dto.name(), dto.category(), metadata, dto.thumbnailUrl(), null);
     }
 
     @Override

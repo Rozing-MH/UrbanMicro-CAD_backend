@@ -146,6 +146,20 @@ public class ReportService implements IReportService {
                     throw new ApiException(ErrorCode.BAD_REQUEST, "车道指标时段不一致");
                 }
             }
+            var result = request.flightLineData();
+            if (result != null && result.has("samples")) {
+                if (!result.path("samples").isArray() || result.path("stats").path("windowEnd").asInt() != end
+                        || !result.path("options").isObject()) {
+                    throw new ApiException(ErrorCode.BAD_REQUEST, "仿真结果时段不一致");
+                }
+                for (var sample : result.path("samples")) {
+                    double time = sample.path("time").asDouble(-1);
+                    if (time < end - 5 || time > end || !sample.path("id").isTextual()
+                            || !sample.path("laneId").isTextual() || !sample.path("segmentId").isTextual()) {
+                        throw new ApiException(ErrorCode.BAD_REQUEST, "轨迹采样无效");
+                    }
+                }
+            }
         }
         EvaluationReport report = createReport(user, request);
         reportMapper.insert(report);

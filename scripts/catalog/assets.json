@@ -1,0 +1,14 @@
+[
+{"id":"55000000-0000-4000-8000-000000000001","key":"builtin:empty","name":"空白场景","category":"CUSTOM","counts":[2]},
+{"id":"55000000-0000-4000-8000-000000000002","key":"builtin:cross","name":"标准十字路口","category":"BASIC_INTERSECTION","counts":[2,4,6]},
+{"id":"55000000-0000-4000-8000-000000000003","key":"builtin:tee","name":"标准T型路口","category":"BASIC_INTERSECTION","counts":[2]},
+{"id":"55000000-0000-4000-8000-000000000004","key":"builtin:roundabout","name":"标准环岛","category":"ROUNDABOUT","counts":[2]},
+{"id":"55000000-0000-4000-8000-000000000005","key":"builtin:tidal","name":"2+4潮汐断面","category":"CUSTOM","counts":[2]},
+{"id":"55000000-0000-4000-8000-000000000006","key":"builtin:bus","name":"3+1公交专用断面","category":"CUSTOM","counts":[2]},
+{"id":"55000000-0000-4000-8000-000000000007","key":"builtin:cloverleaf","name":"苜蓿叶立交","category":"CLOVERLEAF","counts":[2,4,6]},
+{"id":"55000000-0000-4000-8000-000000000008","key":"builtin:diamond","name":"菱形立交","category":"DIAMOND","counts":[2,4,6]},
+{"id":"55000000-0000-4000-8000-000000000009","key":"builtin:turbine","name":"涡轮立交","category":"TURBINE","counts":[2,4,6]},
+{"id":"55000000-0000-4000-8000-000000000010","key":"builtin:viaduct","name":"中式高架","category":"VIADUCT","counts":[2,4,6]},
+{"id":"55000000-0000-4000-8000-000000000011","key":"builtin:bayi","river":true,"name":"南昌八一大桥立交","category":"BRIDGE_INTERCHANGE","counts":[2],"detail":"赣江南引桥 · 街巷及骑行道","roads":"阳明路 / 沿江大道","viewBox":"-500 -290 1130 950"},
+{"id":"55000000-0000-4000-8000-000000000012","key":"builtin:century","name":"赣州新世纪大桥立交","category":"BRIDGE_INTERCHANGE","counts":[2],"detail":"新世纪立交 · 六车道","roads":"赣南高架 / 东江源高架","viewBox":"-640 -640 1280 1280"}
+]

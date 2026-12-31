@@ -164,6 +164,21 @@ final class SnapshotValidator {
             checkGroup(rules, null);
             for (JsonNode light : optionalArray(rules, "trafficLights")) light(light, null);
         }
+        if (rules.has("simulation")) {
+            JsonNode options = rules.path("simulation");
+            for (String key : List.of("desiredSpeed", "safeTimeHeadway", "minGap", "maxAcceleration",
+                    "comfortableDeceleration", "delta")) {
+                check(number(options.path("idm").path(key), "IDM " + key) > 0, "IDM " + key);
+            }
+            for (String key : List.of("bSafe", "politenessFactor", "threshold")) {
+                check(number(options.path("mobil").path(key), "MOBIL " + key) >= 0, "MOBIL " + key);
+            }
+            number(options.path("mobil").path("biasRight"), "MOBIL biasRight");
+            check(number(options.path("duration"), "仿真时长") > 0, "仿真时长");
+            check(number(options.path("flow"), "默认入口流量") >= 0, "默认入口流量");
+            check(options.path("seed").isIntegralNumber()
+                && Math.abs(options.path("seed").asDouble()) <= 9007199254740991L, "仿真随机种子");
+        }
         if (!rules.has("odConfig")) return;
         JsonNode od = rules.get("odConfig");
         for (JsonNode pair : array(od, "pairs")) {

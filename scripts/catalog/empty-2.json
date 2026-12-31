@@ -1,0 +1,1 @@
+{"topologyData":{"version":2,"nodes":[],"segments":[],"laneArrows":[]},"ruleData":{"ruleSets":[],"odConfig":{"pairs":[],"vehicleMix":{"ratios":[{"type":"CAR","ratio":0.82},{"type":"BUS","ratio":0.06},{"type":"TRUCK","ratio":0.08},{"type":"BIKE","ratio":0.04},{"type":"TRAM","ratio":0}]}}},"version":2}

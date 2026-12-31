@@ -1,36 +1,94 @@
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { withCluster } from './p01.mjs'
-import { init, sections, upgradeSections } from './schema.mjs'
+import { ddl, init, privateInit, upgradeCatalog } from './schema.mjs'
+import { legacyScenes, profiles, assets } from './catalog.mjs'
 
-await withCluster(async ({sql, backup, restore}) => {
-  const count = "SELECT count(*) FROM prj_template WHERE user_id IS NULL AND category='ROAD_SECTION' AND NOT is_deleted"
-  const catalog = "SELECT jsonb_agg(snapshot_data->'profile' ORDER BY id) FROM prj_template WHERE category='ROAD_SECTION'"
-  sql(init, 'postgres', true)
-  const initial = sql(catalog)
-  const profiles = JSON.parse(initial)
-  assert.equal(profiles.length, 27)
-  assert.equal(new Set(profiles.map(p=>p.id)).size, 27)
-  for (const p of profiles) {
-    const width = p.lanes.reduce((total, lane)=>total+lane.width, p.median.width+p.sidewalk.leftWidth+p.sidewalk.rightWidth)
-    assert.ok(Math.abs(width-p.totalWidth)<1e-6, p.id)
-  }
-  sql("CREATE DATABASE legacy TEMPLATE template0")
-  const legacy = query=>sql(query,'legacy')
-  const old = init.replace(sections,'').replace(/'ROAD_SECTION',\s*'CUSTOM'/,"'CUSTOM'")
-  sql(old,'legacy',true)
-  assert.equal(legacy("SELECT count(*) FROM pg_enum WHERE enumlabel='ROAD_SECTION'"),'0')
-  const originals = "SELECT jsonb_agg(t ORDER BY id) FROM prj_template t WHERE category::text <> 'ROAD_SECTION'"
+await withCluster(async ({sql, backup, restore, serve}) => {
+  const inventory = `SELECT category,count(*) FROM prj_template WHERE user_id IS NULL AND NOT is_deleted
+    GROUP BY category ORDER BY category::text`
+  const variants = `SELECT count(*) FROM prj_template t CROSS JOIN LATERAL jsonb_each(t.snapshot_data->'variants') v
+    WHERE t.user_id IS NULL AND NOT t.is_deleted`
+  sql(init,'postgres',true)
+  const counts = sql(inventory)
+  assert.equal(sql(variants),'22')
+  assert.equal(profiles.length,49)
+  assert.equal(assets.length,12)
+  assert.equal(sql("SELECT count(*) FROM prj_template WHERE category='ROAD_SECTION'"),String(profiles.length))
+  // Direct database writes must meet the same rules as deployment seeds.
+  const rejectInvalid = (path,value) => assert.throws(()=>sql(
+    `UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data,'{variants,2,topologyData,segments,0,${path}}','${value}')
+      WHERE snapshot_data->>'key'='builtin:bayi'`,'postgres',true),/Unresolved or inline system road section/)
+  rejectInvalid('profileId','"missing-section"')
+  rejectInvalid('profile','{}')
+
+  sql('CREATE DATABASE legacy TEMPLATE template0')
+  const legacy = statement=>sql(statement,'legacy')
+  const old = ddl.replace(/'ROAD_SECTION',[\s\S]*?'SYSTEM_CONFIG',/,'')
+  sql(old+legacyScenes,'legacy',true)
+  const originals = "SELECT jsonb_agg(t ORDER BY id) FROM prj_template t"
   const before = legacy(originals)
+  const identities = "SELECT jsonb_agg(id ORDER BY id) FROM prj_template WHERE category::text NOT IN ('ROAD_SECTION','SYSTEM_CONFIG','VIADUCT','BRIDGE_INTERCHANGE')"
+  const oldIds = legacy(identities)
   backup('legacy','before.dump')
-  legacy(upgradeSections)
-  assert.equal(legacy(catalog),initial)
-  legacy("UPDATE prj_template SET name='自定义桥面名' WHERE snapshot_data->'profile'->>'id'='bridge-4'")
-  legacy(upgradeSections)
-  assert.equal(legacy(count),'27')
-  assert.equal(legacy("SELECT count(*) FROM prj_template WHERE name='自定义桥面名'"),'1')
-  assert.equal(legacy(originals),before)
+  legacy(upgradeCatalog)
+  assert.equal(legacy(inventory),counts)
+  assert.equal(legacy(identities),oldIds)
+  assert.equal(legacy(variants),'22')
+  legacy(`UPDATE prj_template SET name='自定义桥面名' WHERE snapshot_data->'profile'->>'id'='bridge-4';
+    INSERT INTO sys_user(username,password_hash) VALUES ('owner','fixture');
+    INSERT INTO prj_template(name,category,snapshot_data,user_id)
+    SELECT '标准十字路口','CUSTOM','{"profile":{"id":"bridge-4"}}',id FROM sys_user WHERE username='owner'`)
+  const edited = legacy(originals)
+  legacy(upgradeCatalog)
+  assert.equal(legacy(originals),edited)
+  backup('legacy','after.dump')
   restore('before.dump','reverted')
   assert.equal(sql(originals,'reverted'),before)
-  assert.equal(sql("SELECT count(*) FROM pg_enum WHERE enumlabel='ROAD_SECTION'",'reverted'),'0')
-  console.log('P04-A OK: fresh install, legacy upgrade twice, edits preserved, backup restored')
+  restore('after.dump','recovered')
+  assert.equal(sql(originals,'recovered'),edited)
+
+  const account = {username:'catalog_test',password:randomUUID(),email:'test@example.invalid'}
+  async function checkApi(database,fresh,privateSchema=false) {
+    await serve(database,async base=>{
+      const auth = async path=>{
+        const response = await fetch(base+'/api/auth/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(account)})
+        assert.equal(response.status,200)
+        return (await response.json()).data
+      }
+      if (fresh) await auth('register')
+      const {token} = await auth('login')
+      const get = async path=>{
+        const response=await fetch(base+'/api/templates'+path,{headers:{authorization:'Bearer '+token}})
+        assert.equal(response.status,200)
+        return (await response.json()).data
+      }
+      const catalog=await get('?category=ROAD_SECTION')
+      assert.equal(catalog.length,49)
+      if (!privateSchema) assert.ok(catalog.some(row=>row.name==='自定义桥面名'))
+      const available=await get('')
+      assert.equal(available.length,12)
+      const bridge=available.find(row=>row.snapshotData.key==='builtin:bayi')
+      assert.equal((await get('/'+bridge.id)).snapshotData.variants[2].topologyData.segments.length,69)
+      assert.equal((await get('?category=SYSTEM_CONFIG')).length,1)
+    },{privateSchema})
+  }
+  for (const fresh of [true,false]) await checkApi('recovered',fresh)
+
+  // Rehearse the private schema layout alongside an unrelated pre-existing table.
+  sql('CREATE DATABASE cloud_copy TEMPLATE template0')
+  const cloud = statement=>sql(statement,'cloud_copy',true)
+  cloud('CREATE TABLE public.keep_me (id int); INSERT INTO public.keep_me VALUES (7); CREATE SCHEMA extensions; CREATE EXTENSION postgis SCHEMA extensions;')
+  cloud(privateInit)
+  assert.equal(cloud('SET LOCAL search_path=urbanmicro,extensions; '+inventory),counts)
+  assert.equal(cloud('SELECT id FROM public.keep_me'),'7')
+  await checkApi('cloud_copy',true,true)
+  backup('cloud_copy','private.dump',{privateSchema:true})
+  sql('CREATE DATABASE destination TEMPLATE template0')
+  sql('CREATE SCHEMA extensions; CREATE EXTENSION postgis SCHEMA extensions; CREATE TABLE public.keep_me(id int); INSERT INTO public.keep_me VALUES (42);','destination',true)
+  restore('private.dump','destination',{privateSchema:true})
+  assert.equal(sql('SELECT id FROM public.keep_me','destination'),'42')
+  assert.equal(sql('SET LOCAL search_path=urbanmicro,extensions; '+inventory,'destination',true),counts)
+  await checkApi('destination',false,true)
+  console.log('P04 OK: 49 sections, 12 assets, 22 variants, upgrade twice, user data, backup, restore, private schema')
 })
