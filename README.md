@@ -4,6 +4,8 @@ Spring Boot backend for UrbanMicro-CAD.
 
 ## P04-C/D/E · PostgreSQL catalog and project data
 
+U71 revises the Ganzhou bridge interchange. The catalog upgrade below replaces only the unchanged 26-segment system snapshot with its 39-segment successor. The original ID, name, category and entire JSONB value must match. The upgrade skips edited, private and deleted rows. Reload the template in the updated frontend to use the new layout. Existing projects and history keep their saved data. See [U71 regression](../Frontend/e2e/u71.mjs).
+
 Deploy both applications together. The runtime reads PostgreSQL through Spring. [Seed files](scripts/catalog) are deployment inputs. Add a system profile there first, install it and refer to its stable profileId in scenes. A fresh database contains 49 sections, 12 assets with 22 variants, one settings row and no users. The scene trigger checks system writes for unknown or embedded profiles. Use PostgreSQL 14 or later for CREATE OR REPLACE TRIGGER.
 
 Back up the existing database and rehearse on a restored copy. Finish the V2.7 ownership step below first if needed. From Backend, generate and inspect a new file. Select the application schema explicitly if outside public.

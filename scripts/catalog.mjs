@@ -97,6 +97,18 @@ ${checks}`
 
 // Only replace an exact copy of an old factory scene. Preserve its UUID and every private or edited row.
 export const legacyScenes = read('./legacy-scenes.sql')
+// U71 只更新未修改的 P04 原版。旧版内容固定，不能从今后的元数据反推。
+export const legacyCentury = {
+  key:'builtin:century', counts:[2], detail:'新世纪立交 · 六车道',
+  roads:'赣南高架 / 东江源高架', viewBox:'-640 -640 1280 1280',
+  variants:{2:JSON.parse(read('./legacy-century.json'))},
+}
+const century = assets.find(a=>a.snapshotData.key===legacyCentury.key)
+export const upgradeCentury = `
+UPDATE prj_template SET snapshot_data=${literal(JSON.stringify(century.snapshotData))}::jsonb
+WHERE id=${literal(century.id)} AND name=${literal(century.name)} AND category='BRIDGE_INTERCHANGE'
+  AND user_id IS NULL AND NOT is_deleted
+  AND snapshot_data=${literal(JSON.stringify(legacyCentury))}::jsonb;`
 export const upgradeCatalog = ['ROAD_SECTION','VIADUCT','BRIDGE_INTERCHANGE','SYSTEM_CONFIG']
   .map(c=>`ALTER TYPE enum_template_category ADD VALUE IF NOT EXISTS '${c}';`).join('\n') + `
 BEGIN;
@@ -111,4 +123,5 @@ WHERE t.name=old.name AND t.category=old.category AND t.user_id IS NULL AND NOT 
   AND t.snapshot_data=old.snapshot_data
   AND NOT EXISTS (SELECT 1 FROM prj_template x WHERE x.user_id IS NULL AND x.snapshot_data->>'key'=src.snapshot_data->>'key');
 ${scenes}
+${upgradeCentury}
 COMMIT;`

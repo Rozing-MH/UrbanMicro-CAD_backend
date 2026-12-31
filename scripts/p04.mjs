@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { withCluster } from './p01.mjs'
 import { ddl, init, privateInit, upgradeCatalog } from './schema.mjs'
-import { legacyScenes, profiles, assets } from './catalog.mjs'
+import { legacyScenes, legacyCentury, profiles, assets } from './catalog.mjs'
 
 await withCluster(async ({sql, backup, restore, serve}) => {
   const inventory = `SELECT category,count(*) FROM prj_template WHERE user_id IS NULL AND NOT is_deleted
@@ -15,6 +15,18 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   assert.equal(profiles.length,49)
   assert.equal(assets.length,12)
   assert.equal(sql("SELECT count(*) FROM prj_template WHERE category='ROAD_SECTION'"),String(profiles.length))
+  const century=assets.find(a=>a.snapshotData.key==='builtin:century')
+  const whereCentury=" WHERE id='"+century.id+"'"
+  const readCentury=()=>JSON.parse(sql('SELECT snapshot_data FROM prj_template'+whereCentury))
+  assert.equal(readCentury().variants[2].topologyData.segments.length,39)
+  const resetCentury=`UPDATE prj_template SET snapshot_data='${JSON.stringify(legacyCentury)}'::jsonb`+whereCentury
+  sql(resetCentury)
+  sql(upgradeCatalog)
+  assert.deepEqual(readCentury(),century.snapshotData)
+  sql(resetCentury)
+  sql(`UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data,'{detail}','"自定义"')`+whereCentury)
+  sql(upgradeCatalog)
+  assert.deepEqual(readCentury(),{...legacyCentury,detail:'自定义'})
   // Direct database writes must meet the same rules as deployment seeds.
   const rejectInvalid = (path,value) => assert.throws(()=>sql(
     `UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data,'{variants,2,topologyData,segments,0,${path}}','${value}')
@@ -68,6 +80,9 @@ await withCluster(async ({sql, backup, restore, serve}) => {
       if (!privateSchema) assert.ok(catalog.some(row=>row.name==='自定义桥面名'))
       const available=await get('')
       assert.equal(available.length,12)
+      const ganzhou=(await get('/'+century.id)).snapshotData.variants[2]
+      assert.equal(ganzhou.topologyData.segments.filter(s=>s.elevation.mode==='GROUND').length,7)
+      assert.equal(ganzhou.ruleData.odConfig.pairs.length,38)
       const bridge=available.find(row=>row.snapshotData.key==='builtin:bayi')
       assert.equal((await get('/'+bridge.id)).snapshotData.variants[2].topologyData.segments.length,69)
       assert.equal((await get('?category=SYSTEM_CONFIG')).length,1)
