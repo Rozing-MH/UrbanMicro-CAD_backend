@@ -3,6 +3,7 @@ package com.urbanmicrocad.project.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.urbanmicrocad.common.validation.CrossSectionValidator;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -28,9 +29,11 @@ record SnapshotWriteRules(Map<String, Lane> lanes) {
         for (var segment : topology.path("segments")) {
             CrossSectionValidator.validate(segment.path("profile"), "路段 " + segment.get("id").asText() + ".profile");
         }
-        for (var arrow : topology.path("laneArrows")) checkArrow(arrow);
+        var arrows = new HashMap<ArrowKey, ArrowValue>();
+        for (var arrow : topology.path("laneArrows")) checkArrow(arrow, arrows);
         if (rules.has("ruleSets")) {
             for (var group : rules.path("ruleSets")) {
+                for (var arrow : group.path("laneArrows")) checkArrow(arrow, arrows);
                 group(group, group.get("nodeId").asText());
                 if (group.hasNonNull("trafficLight")) light(group.get("trafficLight"));
             }
@@ -55,14 +58,25 @@ record SnapshotWriteRules(Map<String, Lane> lanes) {
         }
     }
 
-    private void checkArrow(JsonNode arrow) {
+    private record ArrowKey(String node, String lane) {}
+    private record ArrowValue(Set<String> directions, boolean manual) {}
+
+    private void checkArrow(JsonNode arrow, Map<ArrowKey, ArrowValue> arrows) {
         String lane = arrow.get("laneId").asText();
         String node = arrow.get("nodeId").asText();
-        check(lanes.get(lane).at(node, true), "节点 " + node + " 箭头 laneId " + lane + " 不是进口");
+        String at = "节点 " + node + " laneArrows 车道 " + lane;
+        check(lanes.get(lane).at(node, true), at + " 不是进口");
+        check(!arrow.has("isManualOverride") || arrow.get("isManualOverride").isBoolean(), at + " isManualOverride 须为布尔值");
+        var directions = new HashSet<String>();
+        for (var direction : arrow.get("allowedDirections")) {
+            check(directions.add(direction.asText()), at + " allowedDirections 方向重复");
+        }
+        var value = new ArrowValue(directions, arrow.path("isManualOverride").asBoolean(true));
+        var previous = arrows.putIfAbsent(new ArrowKey(node, lane), value);
+        check(previous == null || previous.equals(value), at + " 拓扑与规则箭头冲突");
     }
 
     private void group(JsonNode group, String node) {
-        if (node != null) for (var arrow : group.path("laneArrows")) checkArrow(arrow);
         for (var item : group.path("laneRestrictions")) {
             var rule = node == null ? item : item.get("restriction");
             String id = item.get("laneId").asText();

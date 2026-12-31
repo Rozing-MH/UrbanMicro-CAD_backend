@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U77-B · Session and project access
+
+Registration accepts username and password. Legacy email input is ignored. The editor verifies the original owner after a session change. Report list, detail and both downloads require an active project owned by the caller. Soft deletion retains the archive rows. Conflicting lane arrows block writes, while old snapshots remain readable. See the [API contract](docs/开发设计文档/系统详细设计说明书.md) and [paired regression](../Frontend/e2e/README.md). No migration is needed. Deploy both builds together. Export drafts before rollback and restrict access to old endpoints that lack these checks.
+
 ## U74 · Editable blocks and rivers
 
 Project snapshots can include [topologyData.environment](docs/开发设计文档/系统详细设计说明书.md). The existing JSONB columns store named areas and sparse rows. No schema change is required. An absent layer preserves the previous automatic background. Export a copy before downgrading because older clients omit this field on save. Run SnapshotEnvironmentTest and the [U74 browser round trip](../Frontend/e2e/README.md) against the matching jar.

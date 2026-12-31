@@ -50,10 +50,8 @@ class SnapshotMarkingTest {
         assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
     }
 
-    @Test
-    void validatesOptionalOrderedMarkingRanges() throws Exception {
-        var mapper = new ObjectMapper();
-        var topology = mapper.readTree("""
+    private ObjectNode straightRoad() throws Exception {
+        return (ObjectNode) new ObjectMapper().readTree("""
             {"nodes":[
               {"id":"a","position":{"x":0,"y":0},"elevation":0,"polygonVertices":[],"connectedSegmentIds":["s"]},
               {"id":"b","position":{"x":100,"y":0},"elevation":0,"polygonVertices":[],"connectedSegmentIds":["s"]}],
@@ -61,7 +59,35 @@ class SnapshotMarkingTest {
               "profile":{"id":"p","totalWidth":7,"median":{"type":"NONE","width":0},"sidewalk":{"leftWidth":0,"rightWidth":0},"lanes":[
                 {"id":"l1","type":"CAR","direction":"FORWARD","width":3.5},{"id":"l2","type":"CAR","direction":"FORWARD","width":3.5}]}}]}
             """);
-        var rules = mapper.readTree("""
+    }
+
+    @Test
+    void comparesBothArrowSourcesOnlyOnWrite() throws Exception {
+        var topology = straightRoad();
+        var rules = new ObjectMapper().readTree("""
+            {"ruleSets":[{"nodeId":"b","laneRestrictions":[],"turnRestrictions":[],"laneConnectors":[],
+              "laneArrows":[{"nodeId":"b","laneId":"s:lane:0","allowedDirections":["LEFT","RIGHT"]}]}]}
+            """);
+        var request = new SaveSnapshotRequest(topology, rules, null);
+        SnapshotValidator.validate(request);
+        var arrow = topology.putArray("laneArrows").addObject().put("nodeId","b").put("laneId","s:lane:0");
+        arrow.put("isManualOverride", true).putArray("allowedDirections").add("RIGHT").add("LEFT");
+        SnapshotValidator.validate(request);
+        arrow.put("isManualOverride", false);
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("箭头冲突");
+        arrow.put("isManualOverride", true).putArray("allowedDirections").add("STRAIGHT");
+        SnapshotValidator.readHistory(topology, rules, "legacy");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("s:lane:0");
+        ((ObjectNode) rules.at("/ruleSets/0")).putArray("laneArrows");
+        SnapshotValidator.validate(request);
+        arrow.putArray("allowedDirections").add("LEFT").add("LEFT");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("方向重复");
+    }
+
+    @Test
+    void validatesOptionalOrderedMarkingRanges() throws Exception {
+        var topology = straightRoad();
+        var rules = new ObjectMapper().readTree("""
             {"laneRestrictions":[{"laneId":"s:lane:0","speedLimit":35,"allowedVehicleTypes":["CAR"]}]}
             """);
         var request = new SaveSnapshotRequest(topology, rules, null);

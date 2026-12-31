@@ -18,7 +18,7 @@ async function port() {
   return port
 }
 
-export async function withP01Backend(run, { prod = false } = {}) {
+export async function withP01Backend(run, { prod = false, shortSession = false } = {}) {
   return withCluster(async ({sql, serve}) => {
     sql(ddl)
     console.log('PostgreSQL | PostGIS', sql('SELECT current_setting(\'server_version\'), postgis_lib_version();'))
@@ -36,7 +36,7 @@ export async function withP01Backend(run, { prod = false } = {}) {
     `) !== '1') throw Error('Legacy template upgrade failed')
     // Project-only suites still draw roads. Supply the same idempotent system catalog without seeding scenes.
     sql(sections,'postgres',true)
-    return serve('postgres', url => run(url, sql), {prod})
+    return serve('postgres', url => run(url, sql), {prod, shortSession})
   })
 }
 
@@ -82,7 +82,7 @@ export async function withCluster(exercise) {
   }
 }
 
-async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath, privateSchema = false} = {}) {
+async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath, privateSchema = false, shortSession = false} = {}) {
   const jar = realpathSync(jarPath || process.env.P01_JAR || new URL('../target/urbanmicro-cad-backend-0.1.0.jar', import.meta.url))
   let java
   try {
@@ -90,6 +90,7 @@ async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, 
     const url = 'http://127.0.0.1:' + apiPort
     java = spawn('java', ['-jar', jar, '--server.address=127.0.0.1', '--server.port=' + apiPort,
       prod ? '--spring.profiles.active=prod' : '--spring.profiles.active=p01', '--spring.config.location=classpath:/application.yml',
+      ...(shortSession ? ['--app.jwt.expires-minutes=1'] : []),
       '--spring.datasource.url=jdbc:postgresql://127.0.0.1:' + dbPort + '/' + database +
         (privateSchema ? '?currentSchema=urbanmicro,extensions' : ''), '--spring.datasource.username=p01',
     ], { cwd:dir, windowsHide:true, env: { ...env, SPRING_DATASOURCE_PASSWORD:secret, JWT_SECRET:randomBytes(48).toString('hex') } })

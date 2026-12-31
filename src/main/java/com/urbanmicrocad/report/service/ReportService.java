@@ -117,6 +117,7 @@ public class ReportService implements IReportService {
         if (report == null) {
             throw new ApiException(ErrorCode.NOT_FOUND, "报表不存在");
         }
+        projectService.requireProject(user, report.getProjectId());
         return report;
     }
 
