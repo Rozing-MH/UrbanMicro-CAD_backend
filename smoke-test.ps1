@@ -40,7 +40,9 @@ $get = Invoke-RestMethod -Uri "http://localhost:8080/api/projects/$projectId" -M
 Write-Host "GET OK: name=$($get.data.name), version=$($get.data.version)"
 
 Write-Host "`n=== 7. Save Snapshot ==="
-$snapBody = '{"topologyData":{"nodes":[],"segments":[],"lanes":[],"laneArrows":[],"halfEdges":[],"version":1},"ruleData":{"ruleSets":[],"odConfig":{"pairs":[]}},"description":"smoke test save"}'
+$snapBody = '{"topologyData":{"nodes":[],"segments":[],"lanes":[],"laneArrows":[],"halfEdges":[],"version":1},"ruleData":{"ruleSets":[],"odConfig":{"pairs":[]}},"description":"smoke test save"}' | ConvertFrom-Json
+$snapBody | Add-Member -NotePropertyName baseVersion -NotePropertyValue $get.data.version
+$snapBody = $snapBody | ConvertTo-Json -Depth 10 -Compress
 $save = Invoke-RestMethod -Uri "http://localhost:8080/api/projects/$projectId/snapshot" -Method Put -ContentType 'application/json' -Headers $headers -Body $snapBody
 Write-Host "SAVE OK: version=$($save.data.version)"
 

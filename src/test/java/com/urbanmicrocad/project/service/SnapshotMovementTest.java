@@ -17,7 +17,8 @@ class SnapshotMovementTest {
             "connectedSegmentIds":[]}],"segments":[]}
             """);
         var rules = mapper.readTree("""
-            {"trafficLights":[{"id":"l","nodeId":"n","sensors":[],"steps":[{"greenLanes":[],"sensorBindings":[]}]}]}
+            {"trafficLights":[{"id":"l","nodeId":"n","sensors":[],"steps":[{"minGreenTime":5,"maxGreenTime":30,"yellowTime":3,"allRedTime":1,
+            "greenLanes":[],"sensorBindings":[]}]}]}
             """);
         var step = (ObjectNode) rules.at("/trafficLights/0/steps/0");
         var request = new SaveSnapshotRequest(topology, rules, null);
@@ -26,6 +27,12 @@ class SnapshotMovementTest {
             step.put("movement", group);
             SnapshotValidator.validate(request);
         }
+        step.put("minGreenTime", 31);
+        SnapshotValidator.readHistory(topology, rules, "legacy");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("minGreenTime");
+        step.put("minGreenTime", 5).put("yellowTime", 1.2);
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("yellowTime");
+        step.put("yellowTime", 1.5);
         step.put("movement", "INVALID");
         assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
     }

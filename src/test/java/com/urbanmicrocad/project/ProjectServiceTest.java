@@ -44,7 +44,7 @@ class ProjectServiceTest {
         locked.setVersion(7);
         when(projects.selectOneForUpdate(locked.getId(), user.id())).thenReturn(locked);
         when(projects.selectOne(any(Wrapper.class))).thenReturn(locked);
-        var request = new SaveSnapshotRequest(locked.getTopologyData(), locked.getRuleData(), "");
+        var request = new SaveSnapshotRequest(locked.getTopologyData(), locked.getRuleData(), "", null, 7);
 
         var saved = service.saveSnapshot(user, locked.getId(), request);
 
@@ -52,6 +52,25 @@ class ProjectServiceTest {
         verify(projects).updateById(locked);
         verify(snapshots).insert(argThat((ProjectSnapshot s) ->
             s.getProjectId().equals(locked.getId()) && s.getVersion() == 8));
+    }
+
+    @Test
+    void missingOrStaleBaseCannotUpdateTheLockedRowOrHistory() {
+        var projects = mock(ProjectMapper.class);
+        var snapshots = mock(ProjectSnapshotMapper.class);
+        var service = new ProjectService(projects, snapshots, objectMapper, new ProjectConverter());
+        var user = new CurrentUser(1L, "demo", "USER");
+        var locked = project(user.id());
+        locked.setVersion(3);
+        when(projects.selectOneForUpdate(locked.getId(), user.id())).thenReturn(locked);
+        for (Integer base : new Integer[]{null, 0, 2, 4}) {
+            var request = new SaveSnapshotRequest(emptyTopology(), locked.getRuleData(), "", null, base);
+            assertThatThrownBy(() -> service.saveSnapshot(user, locked.getId(), request))
+                .isInstanceOf(ApiException.class).hasMessageContaining("另存");
+        }
+        assertThat(locked.getVersion()).isEqualTo(3);
+        org.mockito.Mockito.verify(projects, org.mockito.Mockito.never()).updateById(any(Project.class));
+        verifyNoInteractions(snapshots);
     }
 
     @Test
@@ -145,7 +164,7 @@ class ProjectServiceTest {
         when(snapshotMapper.selectOne(any(Wrapper.class))).thenReturn(snapshot);
         when(projectMapper.updateById(any(Project.class))).thenReturn(1);
 
-        service.restoreSnapshot(user, project.getId(), snapshotId);
+        service.restoreSnapshot(user, project.getId(), snapshotId, 1);
 
         verify(projectMapper).updateById(argThat((Project updated) ->
             updated.getId().equals(project.getId())
@@ -164,7 +183,7 @@ class ProjectServiceTest {
         when(projectMapper.selectOneForUpdate(project.getId(), user.id())).thenReturn(project);
         when(snapshotMapper.selectOne(any(Wrapper.class))).thenReturn(null);
 
-        assertThatThrownBy(() -> service.restoreSnapshot(user, project.getId(), UUID.randomUUID()))
+        assertThatThrownBy(() -> service.restoreSnapshot(user, project.getId(), UUID.randomUUID(), 1))
             .isInstanceOf(ApiException.class)
             .hasMessageContaining("快照不存在");
     }
@@ -180,7 +199,7 @@ class ProjectServiceTest {
         when(projectMapper.selectOneForUpdate(project.getId(), user.id())).thenReturn(project);
         when(snapshotMapper.selectOne(any(Wrapper.class))).thenReturn(snapshot);
 
-        assertThatThrownBy(() -> service.restoreSnapshot(user, project.getId(), snapshot.getId()))
+        assertThatThrownBy(() -> service.restoreSnapshot(user, project.getId(), snapshot.getId(), 1))
             .isInstanceOf(ApiException.class)
             .hasMessageContaining("快照数据不完整");
     }
@@ -249,7 +268,7 @@ class ProjectServiceTest {
         // requireProjectForUpdate 返回 null → 工程不存在
         when(projectMapper.selectOneForUpdate(projectId, user.id())).thenReturn(null);
 
-        assertThatThrownBy(() -> service.restoreSnapshot(user, projectId, UUID.randomUUID()))
+        assertThatThrownBy(() -> service.restoreSnapshot(user, projectId, UUID.randomUUID(), 1))
             .isInstanceOf(ApiException.class)
             .satisfies(ex -> assertThat(((ApiException) ex).getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND))
             .hasMessageContaining("工程不存在");

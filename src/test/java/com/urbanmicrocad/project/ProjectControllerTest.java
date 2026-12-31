@@ -256,9 +256,10 @@ class ProjectControllerTest {
     @DisplayName("POST /api/projects/{id}/snapshots/{snapshotId}/restore — 回滚成功")
     void restoreSnapshot_success() throws Exception {
         UUID snapshotId = UUID.randomUUID();
-        when(projectService.restoreSnapshot(user, projectId, snapshotId)).thenReturn(projectDTO());
+        when(projectService.restoreSnapshot(user, projectId, snapshotId, 1)).thenReturn(projectDTO());
 
         mockMvc.perform(post("/api/projects/{id}/snapshots/{snapshotId}/restore", projectId, snapshotId)
+                .param("baseVersion", "1")
                 .with(MockAuth.withUser(user)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200));

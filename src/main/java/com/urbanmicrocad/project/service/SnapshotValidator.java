@@ -16,13 +16,13 @@ import java.util.Set;
 /** 校验可重建的场景和引用。每次请求独立建索引，不依赖数组顺序。 */
 final class SnapshotValidator {
     private static final int MAX_CHARS = 2_000_000;
-    private static final Set<String> VEHICLES = Set.of("CAR", "BUS", "BIKE", "TRAM", "TRUCK");
+    static final Set<String> VEHICLES = Set.of("CAR", "BUS", "BIKE", "TRAM", "TRUCK");
     private static final List<String> FLAT_RULES = List.of("laneRestrictions", "laneConnectors",
         "turnRestrictions", "trafficLights", "crosswalks");
 
     private final Map<String, JsonNode> nodes;
     private final Map<String, JsonNode> segments;
-    private final Set<String> lanes;
+    private final Map<String, SnapshotWriteRules.Lane> laneIndex = new HashMap<>();
     private final Set<List<String>> keys = new HashSet<>();
 
     static void validate(SaveSnapshotRequest request) {
@@ -33,8 +33,15 @@ final class SnapshotValidator {
         if (topology.toString().length() + rules.toString().length() > MAX_CHARS) {
             throw new ApiException(ErrorCode.BAD_REQUEST, "工程快照数据过大，拓扑与规则合计不能超过 2000000 字符");
         }
+        var validator = checkStructure(topology, rules);
+        new SnapshotWriteRules(validator.laneIndex).validate(topology, rules);
+    }
+
+    // 历史和新工程均须能重建。业务约束和写入容量上限只在 validate 中应用。
+    private static SnapshotValidator checkStructure(JsonNode topology, JsonNode rules) {
         SnapshotValidator validator = new SnapshotValidator(topology);
         validator.checkRules(rules);
+        return validator;
     }
 
     static SaveSnapshotRequest readHistory(JsonNode topology, JsonNode rules, String description) {
@@ -54,9 +61,8 @@ final class SnapshotValidator {
             empty.putArray("ruleSets");
             rules = empty;
         }
-        var request = new SaveSnapshotRequest(topology, rules, null, description);
-        validate(request);
-        return request;
+        checkStructure(topology, rules);
+        return new SaveSnapshotRequest(topology, rules, null, description, null);
     }
 
     private SnapshotValidator(JsonNode topology) {
@@ -64,7 +70,6 @@ final class SnapshotValidator {
         nodes = index(array(topology, "nodes"), "节点");
         segments = index(array(topology, "segments"), "路段");
         var laneData = index(optionalArray(topology, "lanes"), "车道");
-        lanes = new HashSet<>(laneData.keySet());
         Map<String, Set<String>> connections = new HashMap<>();
         nodes.forEach((id, node) -> {
             point(node.path("position"), "节点坐标");
@@ -99,6 +104,7 @@ final class SnapshotValidator {
             check(def.isObject() && def.path("width").asDouble() == number(lane.path("width"), "车道宽度")
                 && text(def, "type").equals(text(lane, "type"))
                 && text(def, "direction").equals(text(lane, "direction")), "车道与断面不符");
+            laneIndex.put(id, new SnapshotWriteRules.Lane(segments.get(segment), text(def, "direction")));
         });
         segments.forEach((id, segment) -> {
             String start = text(segment, "startNodeId");
@@ -144,7 +150,9 @@ final class SnapshotValidator {
                 && Set.of("FORWARD", "BACKWARD", "BOTH").contains(text(def, "direction")), "断面车道");
             // 前端会按断面补建整段缺失的车道，不能接受部分缺失或覆盖别段车道。
             if (slots == null) {
-                check(lanes.add(text(s, "id") + ":lane:" + i), "重建车道标识冲突");
+                String laneId = text(s, "id") + ":lane:" + i;
+                check(!laneIndex.containsKey(laneId), "重建车道标识冲突");
+                laneIndex.put(laneId, new SnapshotWriteRules.Lane(s, text(def, "direction")));
             } else {
                 check(slots.contains(i), "车道与断面不符");
             }
@@ -207,7 +215,7 @@ final class SnapshotValidator {
             String lane = text(r, "laneId");
             unique("车道限制", lane);
             JsonNode value = flat ? r : r.path("restriction");
-            check(lanes.contains(lane) && (!value.has("laneId") || lane.equals(text(value, "laneId"))), "车道限制引用");
+            check(laneIndex.containsKey(lane) && (!value.has("laneId") || lane.equals(text(value, "laneId"))), "车道限制引用 " + lane);
             number(value.path("speedLimit"), "限速");
             array(value, "allowedVehicleTypes");
             double previousEnd = 0;
@@ -221,7 +229,7 @@ final class SnapshotValidator {
         }
         for (JsonNode c : flat ? optionalArray(group, "laneConnectors") : array(group, "laneConnectors")) {
             unique("车道连接器", text(c, "id"));
-            check(lanes.contains(text(c, "fromLaneId")) && lanes.contains(text(c, "toLaneId")), "车道连接器引用");
+            check(laneIndex.containsKey(text(c, "fromLaneId")) && laneIndex.containsKey(text(c, "toLaneId")), "车道连接器引用 " + text(c, "id"));
             point(c.path("fromAnchor"), "连接器起点");
             point(c.path("toAnchor"), "连接器终点");
         }
@@ -247,7 +255,7 @@ final class SnapshotValidator {
         String lane = text(a, "laneId");
         String node = text(a, "nodeId");
         unique(kind, node, lane);
-        check(lanes.contains(lane) && nodes.containsKey(node), "车道箭头引用");
+        check(laneIndex.containsKey(lane) && nodes.containsKey(node), "车道箭头引用 " + lane);
         for (JsonNode d : array(a, "allowedDirections")) {
             check(Set.of("LEFT", "RIGHT", "STRAIGHT", "U_TURN").contains(d.asText()), "车道箭头方向");
         }
@@ -257,16 +265,16 @@ final class SnapshotValidator {
         unique("信号灯", text(light, "id"));
         unique("信控节点", nodeRef(light, node));
         var sensors = index(array(light, "sensors"), "传感器");
-        for (JsonNode sensor : sensors.values()) check(lanes.contains(text(sensor, "laneId")), "传感器车道");
+        for (JsonNode sensor : sensors.values()) check(laneIndex.containsKey(text(sensor, "laneId")), "传感器车道 " + text(sensor, "laneId"));
         for (JsonNode step : array(light, "steps")) {
             if (step.has("movement")) {
                 check(Set.of("ALL", "LEFT", "THROUGH").contains(text(step, "movement")), "信号放行方向");
             }
             for (JsonNode lane : array(step, "greenLanes")) {
-                check(lane.isTextual() && lanes.contains(lane.asText()), "信号相位车道");
+                check(lane.isTextual() && laneIndex.containsKey(lane.asText()), "信号相位车道 " + lane.asText());
             }
             for (JsonNode binding : array(step, "sensorBindings")) {
-                check(sensors.containsKey(text(binding, "sensorId")), "信号相位传感器");
+                check(sensors.containsKey(text(binding, "sensorId")), "信号相位传感器 " + text(binding, "sensorId"));
             }
         }
     }
@@ -350,7 +358,7 @@ final class SnapshotValidator {
         number(value.path("y"), label);
     }
 
-    private static void check(boolean valid, String reason) {
+    static void check(boolean valid, String reason) {
         if (!valid) throw new ApiException(ErrorCode.BAD_REQUEST, "快照无效：" + reason);
     }
 }

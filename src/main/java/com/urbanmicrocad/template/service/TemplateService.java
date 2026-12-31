@@ -2,6 +2,7 @@ package com.urbanmicrocad.template.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.urbanmicrocad.common.validation.CrossSectionValidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.urbanmicrocad.common.exception.ApiException;
@@ -130,12 +131,7 @@ public class TemplateService implements ITemplateService {
     }
 
     private void validateProfile(JsonNode profile) {
-        if (profile == null || !profile.isObject()) {
-            throw new ApiException(ErrorCode.BAD_REQUEST, "profile 必须为有效 JSON 对象");
-        }
-        if (!profile.has("lanes") || !profile.get("lanes").isArray()) {
-            throw new ApiException(ErrorCode.BAD_REQUEST, "profile 必须包含 lanes 数组");
-        }
+        CrossSectionValidator.validate(profile, "profile");
     }
 
     private void checkDuplicateName(Long userId, String name) {

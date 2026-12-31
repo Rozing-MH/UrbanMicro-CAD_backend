@@ -58,8 +58,8 @@ class SnapshotMarkingTest {
               {"id":"a","position":{"x":0,"y":0},"elevation":0,"polygonVertices":[],"connectedSegmentIds":["s"]},
               {"id":"b","position":{"x":100,"y":0},"elevation":0,"polygonVertices":[],"connectedSegmentIds":["s"]}],
              "segments":[{"id":"s","startNodeId":"a","endNodeId":"b","length":100,"elevation":{"startZ":0,"endZ":0},
-              "profile":{"totalWidth":7,"median":{"width":0},"sidewalk":{"leftWidth":0,"rightWidth":0},"lanes":[
-                {"type":"CAR","direction":"FORWARD","width":3.5},{"type":"CAR","direction":"FORWARD","width":3.5}]}}]}
+              "profile":{"id":"p","totalWidth":7,"median":{"type":"NONE","width":0},"sidewalk":{"leftWidth":0,"rightWidth":0},"lanes":[
+                {"id":"l1","type":"CAR","direction":"FORWARD","width":3.5},{"id":"l2","type":"CAR","direction":"FORWARD","width":3.5}]}}]}
             """);
         var rules = mapper.readTree("""
             {"laneRestrictions":[{"laneId":"s:lane:0","speedLimit":35,"allowedVehicleTypes":["CAR"]}]}
@@ -67,6 +67,17 @@ class SnapshotMarkingTest {
         var request = new SaveSnapshotRequest(topology, rules, null);
         SnapshotValidator.validate(request);
         var rule = (ObjectNode) rules.at("/laneRestrictions/0");
+        rule.put("speedLimit", -1);
+        SnapshotValidator.readHistory(topology, rules, "legacy");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("speedLimit");
+        rule.put("speedLimit", 35).putArray("allowedVehicleTypes").add("UNKNOWN");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("allowedVehicleTypes");
+        rule.putArray("allowedVehicleTypes").add("CAR");
+        var profile = (ObjectNode) topology.at("/segments/0/profile");
+        profile.put("totalWidth", .1);
+        SnapshotValidator.readHistory(topology, rules, "legacy");
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).hasMessageContaining("totalWidth");
+        profile.put("totalWidth", 7);
         var ranges = rule.putArray("markingRanges");
         ranges.addObject().put("start", 0).put("end", .3).put("type", "DASHED_WHITE");
         var last = ranges.addObject().put("start", .3).put("end", 1).put("type", "SOLID_WHITE");

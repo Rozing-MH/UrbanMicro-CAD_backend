@@ -115,7 +115,19 @@ public class ProjectService implements IProjectService {
     @Transactional
     public ProjectDTO saveSnapshot(CurrentUser user, UUID id, SaveSnapshotRequest request) {
         SnapshotValidator.validate(request);
-        return persistSnapshot(user, requireProjectForUpdate(user, id), request);
+        Project project = requireProjectForUpdate(user, id);
+        checkBaseVersion(project, request.baseVersion());
+        return persistSnapshot(user, project, request);
+    }
+
+    private static void checkBaseVersion(Project project, Integer baseVersion) {
+        if (baseVersion == null || baseVersion < 1) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "缺少有效的 baseVersion，请先另存或导出草稿，再重新打开工程");
+        }
+        if (!baseVersion.equals(project.getVersion())) {
+            throw new ApiException(ErrorCode.CONFLICT, "工程已更新到 v" + project.getVersion()
+                + "，无法覆盖。请先另存或导出草稿，再重新打开工程");
+        }
     }
 
     /** 新工程和首条历史共用外层事务，不复制源工程的版本链。 */
@@ -177,10 +189,13 @@ public class ProjectService implements IProjectService {
      */
     @Override
     @Transactional
-    public ProjectDTO restoreSnapshot(CurrentUser user, UUID projectId, UUID snapshotId) {
+    public ProjectDTO restoreSnapshot(CurrentUser user, UUID projectId, UUID snapshotId, Integer baseVersion) {
         Project project = requireProjectForUpdate(user, projectId);
         ProjectSnapshot snapshot = requireSnapshot(projectId, snapshotId);
+        checkBaseVersion(project, baseVersion);
         ProjectDTO restored = toDtoFromSnapshot(project, snapshot);
+        // 旧档允许只读加载，持久恢复与普通保存遵守相同的写入条件。
+        SnapshotValidator.validate(new SaveSnapshotRequest(restored.topologyData(), restored.ruleData(), null));
         project.setTopologyData(restored.topologyData());
         project.setRuleData(restored.ruleData());
         project.setDescription(restored.description());

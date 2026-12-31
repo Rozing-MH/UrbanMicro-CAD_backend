@@ -35,7 +35,7 @@ public interface IProjectService {
 
     PageResponse<ProjectSnapshotDTO> listSnapshots(CurrentUser user, UUID projectId, int page, int size);
 
-    ProjectDTO restoreSnapshot(CurrentUser user, UUID projectId, UUID snapshotId);
+    ProjectDTO restoreSnapshot(CurrentUser user, UUID projectId, UUID snapshotId, Integer baseVersion);
 
     ProjectDTO getSnapshotByVersion(CurrentUser user, UUID projectId, int version);
 

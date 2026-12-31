@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.urbanmicrocad.common.exception.ApiException;
 import com.urbanmicrocad.template.dto.TemplateDTO;
+import com.urbanmicrocad.template.dto.SaveCustomTemplateRequest;
 import com.urbanmicrocad.template.entity.ProjectTemplate;
 import com.urbanmicrocad.template.converter.TemplateConverter;
 import com.urbanmicrocad.template.mapper.TemplateMapper;
@@ -22,6 +23,17 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class TemplateServiceTest {
+
+    @Test
+    void invalidCustomSectionFailsBeforeInsert() throws Exception {
+        var mapper = mock(TemplateMapper.class);
+        var service = new TemplateService(mapper, new TemplateConverter());
+        var profile = new ObjectMapper().readTree("{\"lanes\":[]}");
+        var request = new SaveCustomTemplateRequest("draft", profile);
+        assertThatThrownBy(() -> service.saveCustomTemplate(null, request))
+            .isInstanceOf(ApiException.class).hasMessageContaining("profile.lanes");
+        verifyNoInteractions(mapper);
+    }
 
     @Test
     void readsSharedSectionsAndBothDetailKeysFromDatabase() throws Exception {

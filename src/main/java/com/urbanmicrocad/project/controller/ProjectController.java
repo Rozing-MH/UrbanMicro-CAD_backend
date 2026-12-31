@@ -112,8 +112,9 @@ public class ProjectController {
     public ApiResponse<ProjectDTO> restoreSnapshot(
         @AuthenticationPrincipal CurrentUser user,
         @PathVariable UUID id,
-        @PathVariable UUID snapshotId
+        @PathVariable UUID snapshotId,
+        @RequestParam(required = false) Integer baseVersion
     ) {
-        return ApiResponse.ok(projectService.restoreSnapshot(user, id, snapshotId));
+        return ApiResponse.ok(projectService.restoreSnapshot(user, id, snapshotId, baseVersion));
     }
 }
