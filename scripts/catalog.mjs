@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8')
 const json = name => JSON.parse(read('./catalog/' + name + '.json'))
@@ -109,6 +110,25 @@ UPDATE prj_template SET snapshot_data=${literal(JSON.stringify(century.snapshotD
 WHERE id=${literal(century.id)} AND name=${literal(century.name)} AND category='BRIDGE_INTERCHANGE'
   AND user_id IS NULL AND NOT is_deleted
   AND snapshot_data=${literal(JSON.stringify(legacyCentury))}::jsonb;`
+// U77-C 固定升级前两份完整出厂行的指纹，避免复制大体积几何。
+// 后续变更出厂数据时须另存旧版输入，不能据新几何反推可覆盖的历史值。
+const bridgeBaselines = {
+  'builtin:bayi':'c91a4ca7436c5f7ff132eb231d1c91cdf861089e69bed334c13f4945803201d2',
+  'builtin:century':'434d8ab6107dedd1d729b5c2bd12ad69fcc9dbf34236743bc33b210fa8d3190c',
+}
+export const upgradeBridges = Object.entries(bridgeBaselines).map(([key,digest])=>{
+  const asset = assets.find(a=>a.snapshotData.key===key)
+  const {sceneSettings,...original} = asset.snapshotData
+  const old = {...asset,snapshotData:original}
+  if (!sceneSettings || createHash('sha256').update(JSON.stringify(old)).digest('hex')!==digest)
+    throw Error('Missing U77-C factory baseline: '+key)
+  return `
+UPDATE prj_template SET snapshot_data=snapshot_data || ${literal(JSON.stringify({sceneSettings}))}::jsonb
+WHERE id=${literal(old.id)} AND name=${literal(old.name)} AND category=${literal(old.category)}
+  AND user_id IS NULL AND NOT is_deleted
+  AND snapshot_data=${literal(JSON.stringify(original))}::jsonb;`
+}).join('\n')
+
 export const upgradeCatalog = ['ROAD_SECTION','VIADUCT','BRIDGE_INTERCHANGE','SYSTEM_CONFIG']
   .map(c=>`ALTER TYPE enum_template_category ADD VALUE IF NOT EXISTS '${c}';`).join('\n') + `
 BEGIN;
@@ -124,4 +144,5 @@ WHERE t.name=old.name AND t.category=old.category AND t.user_id IS NULL AND NOT 
   AND NOT EXISTS (SELECT 1 FROM prj_template x WHERE x.user_id IS NULL AND x.snapshot_data->>'key'=src.snapshot_data->>'key');
 ${scenes}
 ${upgradeCentury}
+${upgradeBridges}
 COMMIT;`

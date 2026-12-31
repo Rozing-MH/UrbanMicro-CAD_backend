@@ -16,6 +16,21 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   assert.equal(assets.length,12)
   assert.equal(sql("SELECT count(*) FROM prj_template WHERE category='ROAD_SECTION'"),String(profiles.length))
   const century=assets.find(a=>a.snapshotData.key==='builtin:century')
+  for (const {id,snapshotData} of assets.filter(a=>a.snapshotData.sceneSettings)) {
+    const where = " WHERE id='"+id+"'"
+    const readRow = ()=>JSON.parse(sql('SELECT snapshot_data FROM prj_template'+where))
+    assert.deepEqual(readRow(),snapshotData)
+    const removeSettings = "UPDATE prj_template SET snapshot_data=snapshot_data-'sceneSettings'"+where
+    sql(removeSettings)
+    sql(upgradeCatalog)
+    assert.deepEqual(readRow(),snapshotData)
+    sql(removeSettings)
+    sql(`UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data,'{detail}','"私有说明"')`+where)
+    const edited = readRow()
+    sql(upgradeCatalog)
+    assert.deepEqual(readRow(),edited)
+    sql(`UPDATE prj_template SET snapshot_data='${JSON.stringify(snapshotData)}'::jsonb`+where)
+  }
   const whereCentury=" WHERE id='"+century.id+"'"
   const readCentury=()=>JSON.parse(sql('SELECT snapshot_data FROM prj_template'+whereCentury))
   assert.equal(readCentury().variants[2].topologyData.segments.length,39)
@@ -84,7 +99,10 @@ await withCluster(async ({sql, backup, restore, serve}) => {
       assert.equal(ganzhou.topologyData.segments.filter(s=>s.elevation.mode==='GROUND').length,7)
       assert.equal(ganzhou.ruleData.odConfig.pairs.length,38)
       const bridge=available.find(row=>row.snapshotData.key==='builtin:bayi')
-      assert.equal((await get('/'+bridge.id)).snapshotData.variants[2].topologyData.segments.length,69)
+      const bayi = (await get('/'+bridge.id)).snapshotData
+      assert.equal(bayi.variants[2].topologyData.segments.length,69)
+      assert.equal(bayi.sceneSettings.river.sections,'SYSTEM_CONFIG')
+      assert.equal((await get('/'+century.id)).snapshotData.sceneSettings.river,undefined)
       assert.equal((await get('?category=SYSTEM_CONFIG')).length,1)
     },{privateSchema})
   }

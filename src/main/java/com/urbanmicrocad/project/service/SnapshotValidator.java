@@ -66,6 +66,7 @@ final class SnapshotValidator {
     }
 
     private SnapshotValidator(JsonNode topology) {
+        if (topology.has("sceneSettings")) checkSceneSettings(topology.get("sceneSettings"));
         if (topology.has("environment")) checkEnvironment(topology.path("environment"));
         nodes = index(array(topology, "nodes"), "节点");
         segments = index(array(topology, "segments"), "路段");
@@ -346,6 +347,43 @@ final class SnapshotValidator {
         JsonNode value = parent.path(name);
         check(value.isTextual() && !value.textValue().isBlank(), name + " 不能为空");
         return value.textValue();
+    }
+
+    private static void checkSceneSettings(JsonNode settings) {
+        check(settings.isObject(), "sceneSettings");
+        if (settings.has("framing")) {
+            var view = settings.path("framing");
+            double phi = number(view.path("phi"), "framing.phi");
+            double padding = number(view.path("padding"), "framing.padding");
+            check(phi > 0 && phi < Math.PI / 2 && padding >= 1 && padding <= 4, "framing");
+        }
+        if (!settings.has("river")) return;
+        var river = settings.path("river");
+        check(text(river, "name").length() <= 64, "river.name");
+        for (String key : List.of("origin", "axis", "previewRange")) {
+            var pair = array(river, key);
+            check(pair.size() == 2, "river." + key);
+            for (var coord : pair) riverCoordinate(coord);
+        }
+        var axis = river.path("axis");
+        check(Math.hypot(axis.get(0).asDouble(), axis.get(1).asDouble()) >= 1e-6, "river.axis");
+        var range = river.path("previewRange");
+        check(range.get(0).asDouble() < range.get(1).asDouble(), "river.previewRange");
+        var sections = array(river, "sections");
+        check(sections.size() >= 2 && sections.size() <= 64, "river.sections");
+        double last = Double.NEGATIVE_INFINITY;
+        for (var row : sections) {
+            check(row.isArray() && row.size() == 3, "river.sections");
+            double station = riverCoordinate(row.get(0));
+            check(station - last >= .01 && riverCoordinate(row.get(1)) < riverCoordinate(row.get(2)), "river.sections");
+            last = station;
+        }
+    }
+
+    private static double riverCoordinate(JsonNode coord) {
+        double value = number(coord, "河道坐标");
+        check(Math.abs(value) <= 100000, "河道坐标");
+        return value;
     }
 
     private static double number(JsonNode value, String label) {

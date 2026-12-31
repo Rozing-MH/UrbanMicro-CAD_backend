@@ -9,6 +9,6 @@
 {"id":"55000000-0000-4000-8000-000000000008","key":"builtin:diamond","name":"菱形立交","category":"DIAMOND","counts":[2,4,6]},
 {"id":"55000000-0000-4000-8000-000000000009","key":"builtin:turbine","name":"涡轮立交","category":"TURBINE","counts":[2,4,6]},
 {"id":"55000000-0000-4000-8000-000000000010","key":"builtin:viaduct","name":"中式高架","category":"VIADUCT","counts":[2,4,6]},
-{"id":"55000000-0000-4000-8000-000000000011","key":"builtin:bayi","river":true,"name":"南昌八一大桥立交","category":"BRIDGE_INTERCHANGE","counts":[2],"detail":"赣江南引桥 · 街巷及骑行道","roads":"阳明路 / 沿江大道","viewBox":"-500 -290 1130 950"},
-{"id":"55000000-0000-4000-8000-000000000012","key":"builtin:century","name":"赣州新世纪大桥立交","category":"BRIDGE_INTERCHANGE","counts":[2],"detail":"新世纪立交 · 八匝道及桥下路网","roads":"赣南高架 / 东江源大道 / 新赣州大道","viewBox":"-420 -385 855 900"}
+{"id":"55000000-0000-4000-8000-000000000011","key":"builtin:bayi","river":true,"sceneSettings":{"framing":{"phi":0.38,"padding":1.12},"river":{"name":"赣江","origin":[-120,-60],"axis":[-1,2],"previewRange":[-800,1200],"sections":"SYSTEM_CONFIG"}},"name":"南昌八一大桥立交","category":"BRIDGE_INTERCHANGE","counts":[2],"detail":"赣江南引桥 · 街巷及骑行道","roads":"阳明路 / 沿江大道","viewBox":"-500 -290 1130 950"},
+{"id":"55000000-0000-4000-8000-000000000012","key":"builtin:century","sceneSettings":{"framing":{"phi":0.38,"padding":1.12}},"name":"赣州新世纪大桥立交","category":"BRIDGE_INTERCHANGE","counts":[2],"detail":"新世纪立交 · 八匝道及桥下路网","roads":"赣南高架 / 东江源大道 / 新赣州大道","viewBox":"-420 -385 855 900"}
 ]

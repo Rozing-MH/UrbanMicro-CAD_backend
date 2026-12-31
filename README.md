@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U77-C · Bridge scene settings
+
+Run `upgrade-catalog` on a backed-up copy following the [migration notes](docs/Supabase迁移.md). Only matching factory bridge templates receive scene settings. No table changes are needed. New snapshots embed the resolved river sections. Older clients can drop these fields on save. Preserve later writes before restoring a paired backup. See the [contract](docs/开发设计文档/系统详细设计说明书.md), [P04](scripts/p04.mjs) and [browser checks](../Frontend/e2e/u77c.mjs).
+
 ## U77-B · Session and project access
 
 Registration accepts username and password. Legacy email input is ignored. The editor verifies the original owner after a session change. Report list, detail and both downloads require an active project owned by the caller. Soft deletion retains the archive rows. Conflicting lane arrows block writes, while old snapshots remain readable. See the [API contract](docs/开发设计文档/系统详细设计说明书.md) and [paired regression](../Frontend/e2e/README.md). No migration is needed. Deploy both builds together. Export drafts before rollback and restrict access to old endpoints that lack these checks.

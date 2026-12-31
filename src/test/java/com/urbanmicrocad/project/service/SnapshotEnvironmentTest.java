@@ -12,6 +12,34 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SnapshotEnvironmentTest {
     @Test
+    void acceptsIndependentSceneSettingsAndRejectsUnresolvedOrDegenerateBanks() throws Exception {
+        var mapper = new ObjectMapper();
+        var topology = (ObjectNode) mapper.readTree("""
+            {"nodes":[],"segments":[],"sceneSettings":{"framing":{"phi":0.38,"padding":1.12},
+             "river":{"name":"河道","origin":[0,0],"axis":[-1,2],"previewRange":[-800,1200],
+                      "sections":[[-1,2,3],[0,3,4]]}}}
+            """);
+        var rules = mapper.readTree("{\"ruleSets\":[]}");
+        var request = new SaveSnapshotRequest(topology, rules, null);
+        SnapshotValidator.validate(request);
+        SnapshotValidator.readHistory(topology, rules, "独立岸线");
+        var settings = (ObjectNode) topology.path("sceneSettings");
+        var river = (ObjectNode) settings.path("river");
+        for (String bad : List.of("\"SYSTEM_CONFIG\"", "[]", "[[0,1,2],[0,2,3]]",
+                "[[2,1,2],[1,2,3]]", "[[0,1,2],[1,3,3]]", "[[0,1,2],[1,2,100001]]")) {
+            river.set("sections", mapper.readTree(bad));
+            assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
+        }
+        river.set("sections", mapper.readTree("[[0,1,2],[1,2,3]]"));
+        river.set("axis", mapper.readTree("[0,0]"));
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
+        settings.remove("river");
+        SnapshotValidator.validate(request);
+        ((ObjectNode) settings.path("framing")).put("phi", 0);
+        assertThatThrownBy(() -> SnapshotValidator.validate(request)).isInstanceOf(ApiException.class);
+    }
+
+    @Test
     void checksSparsePaintOnWriteAndHistoryRead() throws Exception {
         var mapper = new ObjectMapper();
         var topology = (ObjectNode) mapper.readTree("{\"nodes\":[],\"segments\":[]}");
