@@ -46,4 +46,7 @@ public interface IProjectService {
      * @throws com.urbanmicrocad.common.exception.ApiException 工程不存在时抛 NOT_FOUND
      */
     Project requireProject(CurrentUser user, UUID id);
+
+    /** 在写事务内锁定所属工程，避免校验与归档之间发生保存或删除。 */
+    Project requireProjectForUpdate(CurrentUser user, UUID id);
 }

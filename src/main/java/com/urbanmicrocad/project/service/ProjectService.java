@@ -253,7 +253,8 @@ public class ProjectService implements IProjectService {
      * 查询工程并加行锁（SELECT ... FOR UPDATE），用于写操作事务内防止并发修改。
      * 必须在 @Transactional 事务内调用。
      */
-    private Project requireProjectForUpdate(CurrentUser user, UUID id) {
+    @Override
+    public Project requireProjectForUpdate(CurrentUser user, UUID id) {
         Project project = projectMapper.selectOneForUpdate(id, user.id());
         if (project == null) {
             throw new ApiException(ErrorCode.NOT_FOUND, "工程不存在");

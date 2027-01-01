@@ -129,12 +129,20 @@ public class PdfReportService {
         doc.add(line);
     }
 
-    private void addImage(Document doc, String encoded) {
+    static Image decodeImage(String encoded) {
         try {
             byte[] bytes = Base64.getDecoder().decode(encoded);
             if (!((bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xd8)
                 || (bytes[0] == (byte) 0x89 && bytes[1] == 0x50))) throw new IllegalArgumentException();
-            Image image = Image.getInstance(bytes);
+            return Image.getInstance(bytes);
+        } catch (Exception e) {
+            throw new ApiException(ErrorCode.BAD_REQUEST, "热力图截图无效，请重新导出");
+        }
+    }
+
+    private void addImage(Document doc, String encoded) {
+        Image image = decodeImage(encoded);
+        try {
             image.scaleToFit(515, 246);
             image.setAlignment(Element.ALIGN_CENTER);
             doc.add(image);
