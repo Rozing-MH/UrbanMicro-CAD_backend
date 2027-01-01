@@ -38,6 +38,32 @@ public final class CrossSectionValidator {
         double declared = width(profile.path("totalWidth"), path + ".totalWidth");
         require(declared > 0 && Math.abs(total - declared) < 1e-5, path + ".totalWidth 与各部分宽度之和不符");
 
+        if (profile.has("ramp")) require(profile.get("ramp").isBoolean(), path + ".ramp");
+        if (profile.has("furniture")) {
+            require(Set.of("VIADUCT", "NONE").contains(profile.get("furniture").asText()), path + ".furniture");
+        }
+        if (profile.has("junctionGuides")) {
+            var guides = profile.get("junctionGuides");
+            require(guides.path("atStart").isBoolean(), path + ".junctionGuides.atStart");
+            String incoming = guides.get("atStart").booleanValue() ? "BACKWARD" : "FORWARD";
+            int count = 0;
+            boolean previousIncoming = false;
+            for (var lane : lanes) {
+                boolean current = incoming.equals(lane.get("direction").asText());
+                if (current && previousIncoming) count++;
+                previousIncoming = current;
+            }
+            var dividers = guides.path("dividers");
+            require(dividers.isArray(), path + ".junctionGuides.dividers");
+            int previous = -1;
+            for (var divider : dividers) {
+                require(divider.isIntegralNumber() && divider.canConvertToInt()
+                    && divider.intValue() > previous && divider.intValue() < count,
+                    path + ".junctionGuides.dividers");
+                previous = divider.intValue();
+            }
+        }
+
         if (profile.has("approach")) {
             var approach = profile.path("approach");
             require(approach.path("atStart").isBoolean(), path + ".approach.atStart");

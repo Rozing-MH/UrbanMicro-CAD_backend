@@ -129,10 +129,29 @@ WHERE id=${literal(old.id)} AND name=${literal(old.name)} AND category=${literal
   AND snapshot_data=${literal(JSON.stringify(original))}::jsonb;`
 }).join('\n')
 
+// U77-C D112 只补三条原版系统断面。指纹包含 UUID、断面名和全部几何，SQL 再核对行名和完整 JSON。
+const sectionBaselines = {
+  'ramp-1lane':['ramp','62cd315c36186997d5a59c630c545a815637905e6fb11f0cb3bb658a69650dc8'],
+  'ramp-2lane':['ramp','51f45f4c43f9e18563a92b2e6cf759d02159c6376dd058670e12d8842b747ecb'],
+  'viaduct-approach':['junctionGuides','1fcbadb981bfd9628a257c66f6b5bf8e89369cb099111ab716c2dd0c9a49ef40'],
+}
+const upgradeSections = Object.entries(sectionBaselines).map(([key,[field,digest]])=>{
+  const {id,profile} = profiles.find(row=>row.profile.id===key)
+  const {[field]:value,...original} = profile
+  if (value===undefined || createHash('sha256').update(JSON.stringify({id,profile:original})).digest('hex')!==digest)
+    throw Error('Missing D112 factory baseline: '+key)
+  return `
+UPDATE prj_template SET snapshot_data=${literal(JSON.stringify({profile}))}::jsonb
+WHERE id=${literal(id)} AND name=${literal(original.name)} AND category='ROAD_SECTION'
+  AND user_id IS NULL AND NOT is_deleted
+  AND snapshot_data=${literal(JSON.stringify({profile:original}))}::jsonb;`
+}).join('\n')
+
 export const upgradeCatalog = ['ROAD_SECTION','VIADUCT','BRIDGE_INTERCHANGE','SYSTEM_CONFIG']
   .map(c=>`ALTER TYPE enum_template_category ADD VALUE IF NOT EXISTS '${c}';`).join('\n') + `
 BEGIN;
 ${sections}
+${upgradeSections}
 CREATE TEMP TABLE p04_legacy (LIKE prj_template INCLUDING DEFAULTS) ON COMMIT DROP;
 ${legacyScenes.replaceAll('INSERT INTO prj_template','INSERT INTO p04_legacy')}
 UPDATE prj_template t SET snapshot_data=src.snapshot_data

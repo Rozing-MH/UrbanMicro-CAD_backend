@@ -27,6 +27,9 @@ record SnapshotWriteRules(Map<String, Lane> lanes) {
         var simulation = rules.path("simulation");
         if (simulation.has("runtime")) runtime(simulation.get("runtime"));
         for (var segment : topology.path("segments")) {
+            if (segment.has("furniture")) {
+                check(Set.of("VIADUCT", "NONE").contains(segment.get("furniture").asText()), "路段 furniture");
+            }
             CrossSectionValidator.validate(segment.path("profile"), "路段 " + segment.get("id").asText() + ".profile");
         }
         var arrows = new HashMap<ArrowKey, ArrowValue>();

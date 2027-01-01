@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U77-C · Road section capabilities
+
+Run `upgrade-catalog` on a backed-up copy. D112 adds explicit ramp flags and junction guides to three matching factory sections. Personal sections, edited rows and project history are preserved. No schema change is needed. See the [field contract](docs/开发设计文档/系统详细设计说明书.md), [rollback steps](docs/Supabase迁移.md), [P04](scripts/p04.mjs) and [browser checks](../Frontend/e2e/u77c-sections.mjs).
+
 ## U77-C · Bridge scene settings
 
 Run `upgrade-catalog` on a backed-up copy following the [migration notes](docs/Supabase迁移.md). Only matching factory bridge templates receive scene settings. No table changes are needed. New snapshots embed the resolved river sections. Older clients can drop these fields on save. Preserve later writes before restoring a paired backup. See the [contract](docs/开发设计文档/系统详细设计说明书.md), [P04](scripts/p04.mjs) and [browser checks](../Frontend/e2e/u77c.mjs).

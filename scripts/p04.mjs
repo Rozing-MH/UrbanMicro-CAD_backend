@@ -15,6 +15,22 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   assert.equal(profiles.length,49)
   assert.equal(assets.length,12)
   assert.equal(sql("SELECT count(*) FROM prj_template WHERE category='ROAD_SECTION'"),String(profiles.length))
+  for (const {id,profile} of profiles.filter(row=>['ramp-1lane','ramp-2lane','viaduct-approach'].includes(row.profile.id))) {
+    const where = " WHERE id='"+id+"'"
+    const readRow = ()=>JSON.parse(sql('SELECT snapshot_data FROM prj_template'+where))
+    assert.deepEqual(readRow(),{profile})
+    const reset = "UPDATE prj_template SET snapshot_data=snapshot_data #- '{profile,ramp}' #- '{profile,junctionGuides}'"+where
+    sql(reset)
+    assert.notDeepEqual(readRow(),{profile})
+    sql(upgradeCatalog)
+    assert.deepEqual(readRow(),{profile})
+    sql(reset)
+    sql(`UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data,'{profile,name}','"改过的断面"')`+where)
+    const edited = readRow()
+    sql(upgradeCatalog)
+    assert.deepEqual(readRow(),edited)
+    sql(`UPDATE prj_template SET snapshot_data='${JSON.stringify({profile})}'::jsonb`+where)
+  }
   const century=assets.find(a=>a.snapshotData.key==='builtin:century')
   for (const {id,snapshotData} of assets.filter(a=>a.snapshotData.sceneSettings)) {
     const where = " WHERE id='"+id+"'"

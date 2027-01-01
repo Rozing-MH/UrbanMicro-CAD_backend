@@ -2,7 +2,9 @@ package com.urbanmicrocad.template;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.urbanmicrocad.common.exception.ApiException;
+import com.urbanmicrocad.common.validation.CrossSectionValidator;
 import com.urbanmicrocad.template.dto.TemplateDTO;
 import com.urbanmicrocad.template.dto.SaveCustomTemplateRequest;
 import com.urbanmicrocad.template.entity.ProjectTemplate;
@@ -23,6 +25,33 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class TemplateServiceTest {
+
+    @Test
+    void sectionCapabilitiesUsePhysicalInboundDividers() throws Exception {
+        var json = new ObjectMapper();
+        var profile = json.readTree("""
+            {"id":"copy","lanes":[{"id":"a","width":3,"type":"CAR","direction":"BACKWARD"},
+              {"id":"b","width":3,"type":"CAR","direction":"BACKWARD"},
+              {"id":"c","width":3,"type":"CAR","direction":"BACKWARD"}],
+              "totalWidth":9,"median":{"type":"NONE","width":0},"sidewalk":{"leftWidth":0,"rightWidth":0}}
+            """);
+        CrossSectionValidator.validate(profile, "profile");
+        var copy = (ObjectNode) profile.deepCopy();
+        copy.put("ramp", false).put("furniture", "VIADUCT");
+        var guides = copy.putObject("junctionGuides").put("atStart", true);
+        guides.putArray("dividers").add(0).add(1);
+        CrossSectionValidator.validate(copy, "profile");
+        for (var invalid : List.of("[1,0]", "[0,0]", "[-1]", "[2]", "[0.5]", "null")) {
+            guides.set("dividers", json.readTree(invalid));
+            assertThatThrownBy(() -> CrossSectionValidator.validate(copy, "profile"))
+                .isInstanceOf(ApiException.class).hasMessageContaining("junctionGuides.dividers");
+        }
+        copy.remove("junctionGuides");
+        copy.put("ramp", "false");
+        assertThatThrownBy(() -> CrossSectionValidator.validate(copy, "profile")).hasMessageContaining("profile.ramp");
+        copy.put("ramp", true).put("furniture", "DECK");
+        assertThatThrownBy(() -> CrossSectionValidator.validate(copy, "profile")).hasMessageContaining("profile.furniture");
+    }
 
     @Test
     void invalidCustomSectionFailsBeforeInsert() throws Exception {

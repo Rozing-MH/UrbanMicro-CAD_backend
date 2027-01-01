@@ -18,6 +18,8 @@
 
 ## 更新模板
 
+U77-C 第二批 D112 在插入缺失断面后补齐 ramp-1lane、ramp-2lane 的 ramp 和 viaduct-approach 的 junctionGuides。数量仍为 49。升级仅匹配原版 UUID、行名、类别及完整 JSONB 的有效系统行。后续改动这三行前保留本版输入，勿直接替换旧指纹。改过的系统断面、个人模板、工程和历史保留原值。在备份副本运行两遍 upgrade-catalog，用 [P04](../scripts/p04.mjs) 和[断面回归](../../Frontend/e2e/u77c-sections.mjs)核对旧版和改过的行。回退时停写、另存增量，在新库恢复升级前备份并核对后切回配套应用。旧客户端无法按新字段渲染个人副本。
+
 U77-C 随 upgrade-catalog 在 U71 之后执行。[目录脚本](../scripts/catalog.mjs)对两桥升级前出厂数据核对固定指纹，再用 UUID、名称、类别、完整 JSONB、系统归属及未删除条件原位追加 sceneSettings。后续变更两桥原始几何或元数据前，保存本次基线输入，避免旧值匹配失效。已改系统行、个人模板、SYSTEM_CONFIG、工程和历史不由本次更新改写。旧版河道预设仍在原处，模板解析时才展开。按 [P04](../scripts/p04.mjs) 在副本验证升级两次、恢复前后数据及 [旧档和个人模板](../../Frontend/e2e/u77c.mjs)。回退先停写并另存增量，在新库恢复切换前备份、核对两桥与历史后切回配套应用。旧客户端不保留新字段。
 
 U71 跟随 upgrade-catalog 安装。仅当赣州新世纪大桥系统行的 UUID、名称、类别和完整 JSONB 与 [P04 出厂版本](../scripts/legacy-century.json)一致且未删除时，原位更新为 [39 段新版](../scripts/catalog/century-2.json)。保留自定义内容、用户模板和所有工程历史。重复升级不再改写。按 [README](../README.md) 备份并在副本验证，回退使用配套备份。升级后重新加载样例验收，旧工程仍使用原始线位。
