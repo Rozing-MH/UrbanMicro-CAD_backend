@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -31,7 +31,13 @@ test('CLI works from scripts alone and ignores conflicting design text', t => {
     {cwd:root, stdio:'pipe', windowsHide:true})
   const modes = {init, 'init-private':privateInit, 'upgrade-shared':upgrade,
     'upgrade-catalog':upgradeCatalog, 'upgrade-sections':upgradeSections}
-  for (const layout of ['missing', 'changed']) {
+  const sqlInputs = ['legacy-scenes.sql', ...readdirSync(join(scripts,'sql')).map(name => join('sql',name))]
+  for (const [layout, eol] of [['missing', '\n'], ['changed', '\r\n']]) {
+    // Git archives on Windows may have CRLF even when the working copy uses LF.
+    for (const input of sqlInputs) {
+      const path = join(scripts,input)
+      writeFileSync(path, readFileSync(path,'utf8').replace(/\r?\n/g, eol))
+    }
     if (layout === 'changed') {
       const docs = join(root, 'docs', '开发设计文档')
       mkdirSync(docs, {recursive:true})

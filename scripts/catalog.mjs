@@ -100,7 +100,7 @@ ON CONFLICT (id) DO NOTHING;
 ${checks}`
 
 // Only replace an exact copy of an old factory scene. Preserve its UUID and every private or edited row.
-export const legacyScenes = read('./legacy-scenes.sql')
+export const legacyScenes = read('./legacy-scenes.sql').replaceAll('\r\n', '\n')
 // U71 只更新未修改的 P04 原版。旧版内容固定，不能从今后的元数据反推。
 export const legacyCentury = {
   key:'builtin:century', counts:[2], detail:'新世纪立交 · 六车道',
