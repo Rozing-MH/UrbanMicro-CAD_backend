@@ -14,6 +14,8 @@ import java.util.UUID;
  */
 public interface ITemplateService {
 
+    String catalogVersion(CurrentUser user);
+
     /**
      * 模板列表，支持 category 过滤。
      * 包含系统模板 + 当前用户自定义模板。

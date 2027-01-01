@@ -47,6 +47,11 @@ public class TemplateService implements ITemplateService {
     }
 
     @Override
+    public String catalogVersion(CurrentUser user) {
+        return templateMapper.catalogVersion(user == null ? null : user.id());
+    }
+
+    @Override
     public List<TemplateDTO> list(String category, CurrentUser user) {
         if (ROAD_SECTION_CATEGORY.equals(category)) {
             return listCrossSectionTemplates();
@@ -75,19 +80,31 @@ public class TemplateService implements ITemplateService {
             query.isNull(ProjectTemplate::getUserId);
         }
         return templateMapper.selectList(query).stream()
-            .map(templateConverter::toDto)
-            .map(this::summary)
+            .map(row -> summary(templateConverter.toDto(row), row.getUserId() == null))
             .toList();
     }
 
     // Lists carry only catalog metadata. Full variants are returned by the UUID detail endpoint.
-    private TemplateDTO summary(TemplateDTO dto) {
+    private TemplateDTO summary(TemplateDTO dto, boolean system) {
         if (!(dto.snapshotData() instanceof ObjectNode data) || !data.has("variants")) {
             return dto;
         }
         ObjectNode metadata = objectMapper.createObjectNode();
-        for (String field : List.of("key", "counts", "detail", "roads", "viewBox", "river")) {
+        // 空白、潮汐和公交系统样例同样使用 CUSTOM 分类，归属以数据库为准。
+        metadata.put("system", system);
+        for (String field : List.of("key", "detail", "roads", "viewBox", "river")) {
             if (data.has(field)) metadata.set(field, data.get(field));
+        }
+        // 只发布已声明且确有对应变体的选项。空数组明确表示目录项不可用，旧场景保持原样。
+        var counts = metadata.putArray("counts");
+        var seen = new java.util.HashSet<Integer>();
+        if (data.path("counts").isArray()) {
+            for (var count : data.path("counts")) {
+                if (count.isIntegralNumber() && count.canConvertToInt() && count.intValue() > 0
+                    && data.path("variants").path(count.asText()).isObject() && seen.add(count.intValue())) {
+                    counts.add(count.intValue());
+                }
+            }
         }
         return new TemplateDTO(dto.id(), dto.name(), dto.category(), metadata, dto.thumbnailUrl(), null);
     }

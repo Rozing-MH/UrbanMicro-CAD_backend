@@ -27,6 +27,29 @@ import static org.mockito.Mockito.when;
 class TemplateServiceTest {
 
     @Test
+    void summariesOnlyOfferDeclaredVariantsAndPreserveDetail() throws Exception {
+        var mapper = mock(TemplateMapper.class);
+        var service = new TemplateService(mapper, new TemplateConverter());
+        var row = new ProjectTemplate();
+        row.setCategory("VIADUCT");
+        var source = new ObjectMapper().readTree("""
+            {"key":"sample","counts":[8,2,8,"4",0,-2,1.5],"variants":{"8":{},"4":{},"2":null}}
+            """);
+        row.setSnapshotData(source);
+        when(mapper.selectList(any())).thenReturn(List.of(row));
+        var summary = service.list(null, null).getFirst().snapshotData();
+        assertThat(summary.path("counts").toString()).isEqualTo("[8]");
+        assertThat(summary.has("variants")).isFalse();
+        assertThat(summary.path("system").booleanValue()).isTrue();
+        row.setUserId(1L);
+        ((ObjectNode) source).put("system",true);
+        assertThat(service.list(null, null).getFirst().snapshotData().path("system").booleanValue()).isFalse();
+        assertThat(source.path("counts").size()).isEqualTo(7);
+        ((ObjectNode) source).remove("counts");
+        assertThat(service.list(null, null).getFirst().snapshotData().path("counts").isEmpty()).isTrue();
+    }
+
+    @Test
     void sectionCapabilitiesUsePhysicalInboundDividers() throws Exception {
         var json = new ObjectMapper();
         var profile = json.readTree("""

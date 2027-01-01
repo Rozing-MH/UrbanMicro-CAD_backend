@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U77-C · Catalog version and drawing defaults
+
+D113 adds GET /api/templates/catalog/version for the signed-in user's visible templates. Clients compare the opaque value within one editor session. List responses expose only declared counts with matching variants. Run upgrade-catalog on a backup copy to add defaultProfileId to the exact factory settings row. Edited settings and snapshots stay intact. See the [contract](docs/开发设计文档/系统详细设计说明书.md), [rollback](docs/Supabase迁移.md), [P04](scripts/p04.mjs) and [browser regression](../Frontend/e2e/u77c-catalog.mjs).
+
 ## U77-C · Road section capabilities
 
 Run `upgrade-catalog` on a backed-up copy. D112 adds explicit ramp flags and junction guides to three matching factory sections. Personal sections, edited rows and project history are preserved. No schema change is needed. See the [field contract](docs/开发设计文档/系统详细设计说明书.md), [rollback steps](docs/Supabase迁移.md), [P04](scripts/p04.mjs) and [browser checks](../Frontend/e2e/u77c-sections.mjs).

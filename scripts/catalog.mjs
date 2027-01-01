@@ -13,7 +13,10 @@ for (const {profile:p} of profiles) {
   ids.add(p.id)
 }
 
+if (!ids.has(defaults.defaultProfileId)) throw Error('Unknown default road section')
 export const assets = json('assets').map(({id,name,category,key,counts,...meta}) => {
+  if (!Array.isArray(counts) || !counts.length || new Set(counts).size!==counts.length ||
+    !counts.every(n=>Number.isInteger(n) && n>0 && n<=2147483647)) throw Error('Invalid counts: '+key)
   const variants = {}
   for (const count of counts) {
     const data = json(key.slice('builtin:'.length)+'-'+count)
@@ -147,10 +150,17 @@ WHERE id=${literal(id)} AND name=${literal(original.name)} AND category='ROAD_SE
   AND snapshot_data=${literal(JSON.stringify({profile:original}))}::jsonb;`
 }).join('\n')
 
+// 仅补出厂预设。保留自定义岸线、仿真参数及显式选定的默认断面。
+const {defaultProfileId,...legacyDefaults} = defaults
+if (createHash('sha256').update(JSON.stringify(legacyDefaults)).digest('hex')!=='76e206f98e171930688ac11eb3fe10a48d26ca671afc87371a1e06ceb70979cf')
+  throw Error('Missing U77-C factory settings baseline')
 export const upgradeCatalog = ['ROAD_SECTION','VIADUCT','BRIDGE_INTERCHANGE','SYSTEM_CONFIG']
   .map(c=>`ALTER TYPE enum_template_category ADD VALUE IF NOT EXISTS '${c}';`).join('\n') + `
 BEGIN;
 ${sections}
+UPDATE prj_template SET snapshot_data=snapshot_data || ${literal(JSON.stringify({defaultProfileId}))}::jsonb
+WHERE id='66000000-0000-4000-8000-000000000001' AND name='编辑器预设' AND category='SYSTEM_CONFIG'
+  AND user_id IS NULL AND NOT is_deleted AND snapshot_data=${literal(JSON.stringify(legacyDefaults))}::jsonb;
 ${upgradeSections}
 CREATE TEMP TABLE p04_legacy (LIKE prj_template INCLUDING DEFAULTS) ON COMMIT DROP;
 ${legacyScenes.replaceAll('INSERT INTO prj_template','INSERT INTO p04_legacy')}

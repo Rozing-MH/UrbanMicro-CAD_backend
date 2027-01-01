@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { withCluster } from './p01.mjs'
 import { ddl, init, privateInit, upgradeCatalog } from './schema.mjs'
-import { legacyScenes, legacyCentury, profiles, assets } from './catalog.mjs'
+import { legacyScenes, legacyCentury, profiles, assets, defaults } from './catalog.mjs'
 
 await withCluster(async ({sql, backup, restore, serve}) => {
   const inventory = `SELECT category,count(*) FROM prj_template WHERE user_id IS NULL AND NOT is_deleted
@@ -10,6 +10,17 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   const variants = `SELECT count(*) FROM prj_template t CROSS JOIN LATERAL jsonb_each(t.snapshot_data->'variants') v
     WHERE t.user_id IS NULL AND NOT t.is_deleted`
   sql(init,'postgres',true)
+  const config = " WHERE category='SYSTEM_CONFIG' AND user_id IS NULL"
+  const settings = ()=>JSON.parse(sql('SELECT snapshot_data FROM prj_template'+config))
+  assert.deepEqual(settings(),defaults)
+  sql("UPDATE prj_template SET snapshot_data=snapshot_data-'defaultProfileId'"+config)
+  sql(upgradeCatalog)
+  assert.deepEqual(settings(),defaults)
+  sql("UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data-'defaultProfileId','{simulation,flow}','901')"+config)
+  const editedSettings=settings()
+  sql(upgradeCatalog)
+  assert.deepEqual(settings(),editedSettings)
+  sql("UPDATE prj_template SET snapshot_data='"+JSON.stringify(defaults)+"'::jsonb"+config)
   const counts = sql(inventory)
   assert.equal(sql(variants),'22')
   assert.equal(profiles.length,49)
@@ -106,11 +117,16 @@ await withCluster(async ({sql, backup, restore, serve}) => {
         assert.equal(response.status,200)
         return (await response.json()).data
       }
+      const version=await get('/catalog/version')
+      assert.match(version,/^[a-f0-9]{32}$/)
+      assert.equal(await get('/catalog/version'),version)
       const catalog=await get('?category=ROAD_SECTION')
       assert.equal(catalog.length,49)
       if (!privateSchema) assert.ok(catalog.some(row=>row.name==='自定义桥面名'))
       const available=await get('')
       assert.equal(available.length,12)
+      assert.deepEqual(available.filter(t=>t.category==='CUSTOM' && t.snapshotData.system)
+        .map(t=>t.snapshotData.key).sort(),['builtin:bus','builtin:empty','builtin:tidal'])
       const ganzhou=(await get('/'+century.id)).snapshotData.variants[2]
       assert.equal(ganzhou.topologyData.segments.filter(s=>s.elevation.mode==='GROUND').length,7)
       assert.equal(ganzhou.ruleData.odConfig.pairs.length,38)

@@ -38,6 +38,11 @@ public class TemplateController {
         return ApiResponse.ok(templateService.list(category, user));
     }
 
+    @GetMapping("/catalog/version")
+    public ApiResponse<String> catalogVersion(@AuthenticationPrincipal CurrentUser user) {
+        return ApiResponse.ok(templateService.catalogVersion(user));
+    }
+
     @PostMapping
     public ApiResponse<TemplateDTO> saveCustomTemplate(
         @AuthenticationPrincipal CurrentUser user,
