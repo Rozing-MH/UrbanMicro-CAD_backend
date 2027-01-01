@@ -10,6 +10,8 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   const variants = `SELECT count(*) FROM prj_template t CROSS JOIN LATERAL jsonb_each(t.snapshot_data->'variants') v
     WHERE t.user_id IS NULL AND NOT t.is_deleted`
   sql(init,'postgres',true)
+  assert.equal(sql('SELECT count(*) FROM sys_user'),'0')
+  assert.equal(sql('SELECT count(*) FROM prj_template WHERE user_id IS NULL'),'62')
   const config = " WHERE category='SYSTEM_CONFIG' AND user_id IS NULL"
   const settings = ()=>JSON.parse(sql('SELECT snapshot_data FROM prj_template'+config))
   assert.deepEqual(settings(),defaults)
@@ -87,17 +89,25 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   const legacy = statement=>sql(statement,'legacy')
   const old = ddl.replace(/'ROAD_SECTION',[\s\S]*?'SYSTEM_CONFIG',/,'')
   sql(old+legacyScenes,'legacy',true)
+  // A personal copy can match the original factory name, category and JSON exactly.
+  legacy(`INSERT INTO sys_user(username,password_hash) VALUES ('owner','fixture');
+    INSERT INTO prj_template(name,category,snapshot_data,user_id)
+    SELECT name,category,snapshot_data,(SELECT id FROM sys_user WHERE username='owner')
+    FROM prj_template WHERE name='标准十字路口'`)
   const originals = "SELECT jsonb_agg(t ORDER BY id) FROM prj_template t"
+  const personal = originals + ' WHERE user_id IS NOT NULL'
+  const copy = legacy(personal)
+  assert.equal(JSON.parse(copy).length,1)
   const before = legacy(originals)
   const identities = "SELECT jsonb_agg(id ORDER BY id) FROM prj_template WHERE category::text NOT IN ('ROAD_SECTION','SYSTEM_CONFIG','VIADUCT','BRIDGE_INTERCHANGE')"
   const oldIds = legacy(identities)
   backup('legacy','before.dump')
   legacy(upgradeCatalog)
+  assert.equal(legacy(personal),copy)
   assert.equal(legacy(inventory),counts)
   assert.equal(legacy(identities),oldIds)
   assert.equal(legacy(variants),'22')
   legacy(`UPDATE prj_template SET name='自定义桥面名' WHERE snapshot_data->'profile'->>'id'='bridge-4';
-    INSERT INTO sys_user(username,password_hash) VALUES ('owner','fixture');
     INSERT INTO prj_template(name,category,snapshot_data,user_id)
     SELECT '标准十字路口','CUSTOM','{"profile":{"id":"bridge-4"}}',id FROM sys_user WHERE username='owner'`)
   const edited = legacy(originals)
@@ -152,6 +162,8 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   const cloud = statement=>sql(statement,'cloud_copy',true)
   cloud('CREATE TABLE public.keep_me (id int); INSERT INTO public.keep_me VALUES (7); CREATE SCHEMA extensions; CREATE EXTENSION postgis SCHEMA extensions;')
   cloud(privateInit)
+  // psql may close stdin before Node finishes writing the seed. Check the server diagnostic.
+  assert.throws(()=>cloud(privateInit),{stderr:/schema "urbanmicro" already exists/})
   assert.equal(cloud('SET LOCAL search_path=urbanmicro,extensions; '+inventory),counts)
   assert.equal(cloud('SELECT id FROM public.keep_me'),'7')
   await checkApi('cloud_copy',true,true)

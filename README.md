@@ -62,7 +62,9 @@ Use the [clean build steps](../Frontend/README.md) or the package checks below. 
 
 ### Empty database only
 
-Generate the SQL from the [database design](docs/开发设计文档/数据库设计文档.md), inspect the new file, then run it once. Use a fresh output location. The tool refuses to overwrite a file.
+Keep the complete [scripts directory](scripts) together. The [generator](scripts/schema.mjs) reads [SQL files](scripts/sql), [catalog inputs](scripts/catalog) and historical baselines relative to its own location. The [database design](docs/开发设计文档/数据库设计文档.md) documents the contract. A deployment can omit the docs directory. Generate a new file, inspect it and run it once. Existing files are never overwritten.
+
+Run `node --test scripts/schema.test.mjs` to verify the five CLI modes without a database. For a new private schema with PostGIS already installed, follow [init-private](docs/Supabase迁移.md). Both initialization modes use the same tables and catalog. Only init installs extensions. U77-C D115 requires no migration of existing installations.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -142,7 +144,7 @@ mvn.cmd "-Dspring.profiles.active=test" package
 
 The H2 profile is for tests only. [The archive check](scripts/k01.ps1) accepts an explicit jar path and checks both it and its `.original` against the two source configurations. To reproduce the exclusion test, place dummy local profiles and `.env` files under the isolated `src/main/resources` and stale local/test profiles under its `target/classes` before packaging. Do not copy real local settings. Keep Maven and Docker resource lists in sync when adding resources.
 
-In an empty runtime directory with the four settings absent, `java -jar <absolute-jar-path> --spring.profiles.active=prod` must exit with all four names. Before deployment, confirm rotation of the exposed database credential and review any prior use of shared JWT or Compose defaults. Record only scope, date, result and a redacted reference. Replace affected signing keys and invalidate prior sessions where applicable. Roll back only to a verified clean package using the current external settings. Do not restore historical defaults, old build outputs or revoked credentials. K01 requires no schema migration. The [fresh database script](docs/开发设计文档/数据库设计文档.md) no longer seeds an administrator. Provision accounts separately and review any previously seeded accounts.
+In an empty runtime directory with the four settings absent, `java -jar <absolute-jar-path> --spring.profiles.active=prod` must exit with all four names. Before deployment, confirm rotation of the exposed database credential and review any prior use of shared JWT or Compose defaults. Record only scope, date, result and a redacted reference. Replace affected signing keys and invalidate prior sessions where applicable. Roll back only to a verified clean package using the current external settings. Do not restore historical defaults, old build outputs or revoked credentials. K01 requires no schema migration. The [fresh database script](scripts/schema.mjs) no longer seeds an administrator. Provision accounts separately and review any previously seeded accounts.
 
 To check `prod` with a disposable database, install the [PostgreSQL prerequisites](../Frontend/e2e/README.md) and use Node.js 22 to run `node scripts/k01.mjs` from Backend with `PG_BIN` and `P01_JAR` set. It expects the two repositories in their normal locations. It checks health, API docs access and seeding without using a private database. The Redis profile test checks bean wiring only. Verify the live Redis service and Compose deployment separately.
 

@@ -2,6 +2,8 @@
 
 2026-12-31。本地 PostgreSQL 18.4、PostGIS 3.6.2 已演练。用户已有的 Supabase 项目尚未连接，须先核对版本、扩展、权限和现有对象，决定切换窗口。
 
+U77-C 第五批 · 部署时保留完整的 [scripts](../scripts)，包括 [SQL 文件](../scripts/sql)、目录数据和历史基线。当前生成器无需设计文档，不连接数据库。已有库无需为本次重构执行 SQL。若需从旧版升级，先按 [README](../README.md) 在备份副本核对归属，再执行目录升级。upgrade-sections 是 upgrade-catalog 的旧名，二者都不能用 -1。私有 schema 初始化仍需预装 PostGIS，遇同名 schema 停止。
+
 ## 数据归属
 
 | 数据 | PostgreSQL 与访问方式 |

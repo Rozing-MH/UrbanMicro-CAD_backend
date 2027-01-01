@@ -1,0 +1,1 @@
+ALTER TABLE prj_template ADD COLUMN user_id BIGINT REFERENCES sys_user(id) ON DELETE RESTRICT;
