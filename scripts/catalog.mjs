@@ -151,16 +151,20 @@ WHERE id=${literal(id)} AND name=${literal(original.name)} AND category='ROAD_SE
 }).join('\n')
 
 // 仅补出厂预设。保留自定义岸线、仿真参数及显式选定的默认断面。
-const {defaultProfileId,...legacyDefaults} = defaults
+const {roadEditing,...d113Defaults} = defaults
+const {defaultProfileId,...legacyDefaults} = d113Defaults
+if (!roadEditing || createHash('sha256').update(JSON.stringify(d113Defaults)).digest('hex')!=='371668029f0783e0a9b3e98e5bbf4c5391fa9b2f616129ecb43cf88fc41512a8')
+  throw Error('Missing D113 factory settings baseline')
 if (createHash('sha256').update(JSON.stringify(legacyDefaults)).digest('hex')!=='76e206f98e171930688ac11eb3fe10a48d26ca671afc87371a1e06ceb70979cf')
   throw Error('Missing U77-C factory settings baseline')
 export const upgradeCatalog = ['ROAD_SECTION','VIADUCT','BRIDGE_INTERCHANGE','SYSTEM_CONFIG']
   .map(c=>`ALTER TYPE enum_template_category ADD VALUE IF NOT EXISTS '${c}';`).join('\n') + `
 BEGIN;
 ${sections}
-UPDATE prj_template SET snapshot_data=snapshot_data || ${literal(JSON.stringify({defaultProfileId}))}::jsonb
+UPDATE prj_template SET snapshot_data=snapshot_data || ${literal(JSON.stringify({defaultProfileId,roadEditing}))}::jsonb
 WHERE id='66000000-0000-4000-8000-000000000001' AND name='编辑器预设' AND category='SYSTEM_CONFIG'
-  AND user_id IS NULL AND NOT is_deleted AND snapshot_data=${literal(JSON.stringify(legacyDefaults))}::jsonb;
+  AND user_id IS NULL AND NOT is_deleted AND snapshot_data IN
+    (${literal(JSON.stringify(legacyDefaults))}::jsonb, ${literal(JSON.stringify(d113Defaults))}::jsonb);
 ${upgradeSections}
 CREATE TEMP TABLE p04_legacy (LIKE prj_template INCLUDING DEFAULTS) ON COMMIT DROP;
 ${legacyScenes.replaceAll('INSERT INTO prj_template','INSERT INTO p04_legacy')}

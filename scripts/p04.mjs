@@ -13,9 +13,16 @@ await withCluster(async ({sql, backup, restore, serve}) => {
   const config = " WHERE category='SYSTEM_CONFIG' AND user_id IS NULL"
   const settings = ()=>JSON.parse(sql('SELECT snapshot_data FROM prj_template'+config))
   assert.deepEqual(settings(),defaults)
-  sql("UPDATE prj_template SET snapshot_data=snapshot_data-'defaultProfileId'"+config)
+  for (const remove of ["-'roadEditing'", "-'roadEditing'-'defaultProfileId'"]) {
+    sql("UPDATE prj_template SET snapshot_data=snapshot_data"+remove+config)
+    sql(upgradeCatalog)
+    assert.deepEqual(settings(),defaults)
+  }
+  sql(`UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data-'roadEditing','{defaultProfileId}','"bridge-4"')`+config)
+  const customDefault=settings()
   sql(upgradeCatalog)
-  assert.deepEqual(settings(),defaults)
+  assert.deepEqual(settings(),customDefault)
+  sql("UPDATE prj_template SET snapshot_data='"+JSON.stringify(defaults)+"'::jsonb"+config)
   sql("UPDATE prj_template SET snapshot_data=jsonb_set(snapshot_data-'defaultProfileId','{simulation,flow}','901')"+config)
   const editedSettings=settings()
   sql(upgradeCatalog)

@@ -1,5 +1,14 @@
 {
   "defaultProfileId": "default-2lane",
+  "roadEditing": {
+    "minSegmentLength": 5,
+    "maxJunctionArms": 6,
+    "groundMaxOffset": 1.5,
+    "bridgeMinClearance": 4.5,
+    "tunnelMinCover": 2,
+    "costPerLaneMeter": 1200,
+    "slopeLimits": { "GROUND": 5, "BRIDGE": 8, "TUNNEL": 6 }
+  },
   "riverSections": [
     [
       -1300,
