@@ -17,7 +17,10 @@ public class UrbanMicroCadBackendApplication {
 
     public static void main(String[] args) {
         SpringApplication application = new SpringApplication(UrbanMicroCadBackendApplication.class);
-        application.addInitializers(context -> validateConfiguration(context.getEnvironment()));
+        application.addInitializers(context -> {
+            CloudDevelopment.configure(context.getEnvironment(), java.nio.file.Path.of("").toAbsolutePath());
+            validateConfiguration(context.getEnvironment());
+        });
         application.run(args);
     }
 

@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U84 · Start the cloud workspace
+
+Follow the [Windows and IntelliJ IDEA startup guide](docs/U84云端启动.md). In this configured workspace the default main class uses the cloud database. The launcher and the UrbanMicro Cloud run configuration use the explicit cloud profile. Open port 5177 for the UI. Keep the private workspace configuration outside Git.
+
 ## U83 · Cloud database testing
 
 The [manual test environment](docs/U83云端手测连接.md) on port 5177 now uses Supabase through the transaction pooler. Saves affect the cloud database. The previous local preview is stopped.

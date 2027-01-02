@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="UrbanMicro Cloud" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="com.urbanmicrocad.UrbanMicroCadBackendApplication" />
+    <module name="urbanmicro-cad-backend" />
+    <option name="PROGRAM_PARAMETERS" value="--spring.profiles.active=cloud" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
