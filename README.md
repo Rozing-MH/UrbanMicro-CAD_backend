@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U81 · Protect existing Supabase data
+
+Start with the [protection and recovery plan](docs/U81既有业务保护与独立恢复.md). The existing public tables have no verified recovery point on record. Confirm ownership and recovery requirements first. Obtain separate authorization for target access, export and an isolated restore. Keep the shared project and application connections unchanged.
+
 ## U80 · Local PostgreSQL 18 to 17 rehearsal
 
 Use the [isolated restore procedure](docs/U80隔离降版演练.md) with trusted U78 backups. The database check and the [browser check](../Frontend/e2e/u80.mjs) start disposable loopback instances. The latter adds synthetic data to a separate copy. Keep the existing data directory offline. This rehearsal uses PostGIS 3.5.0 on PostgreSQL 17.6 and does not verify the hosted 3.3.7 build.
