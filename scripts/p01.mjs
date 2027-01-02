@@ -41,13 +41,13 @@ export async function withP01Backend(run, { prod = false, shortSession = false }
 }
 
 // Every command connects to this disposable loopback cluster, including restores.
-export async function withCluster(exercise) {
+export async function withCluster(exercise, bin = process.env.PG_BIN) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(PG|SPRING_|SERVER_|JWT_|CORS_|REDIS_|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS)/i.test(key)))
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'urban-p01-'))
   const data = join(dir, 'pg')
   const secret = randomBytes(32).toString('hex')
-  const pg = (cmd, args, input) => execFileSync(process.env.PG_BIN ? join(process.env.PG_BIN, cmd) : cmd, args, {
+  const pg = (cmd, args, input) => execFileSync(bin ? join(bin, cmd) : cmd, args, {
     // On Windows the postmaster can inherit pg_ctl's pipes and keep execFileSync waiting.
     stdio: cmd === 'pg_ctl' ? 'ignore' : 'pipe',
     cwd: dir, windowsHide: true, encoding: 'utf8', maxBuffer: 16*1024*1024, input, env: { ...env, PGCLIENTENCODING:'UTF8', PGPASSWORD:secret },
@@ -65,13 +65,16 @@ export async function withCluster(exercise) {
       pg('pg_dump', [...connection, ...(privateSchema ? ['--schema=urbanmicro','--no-owner','--no-acl'] : []), '-Fc', '-f', file, database])
       pg('pg_restore', ['--list', file])
     }
-    function restore(file, database, {privateSchema=false}={}) {
+    function restore(file, database, {privateSchema=false, role}={}) {
       if (!privateSchema) pg('createdb', [...connection, '-T', 'template0', database])
-      pg('pg_restore', [...connection, ...(privateSchema ? ['--no-owner','--no-acl'] : []), '--exit-on-error', '--single-transaction', '-d', database, file])
+      pg('pg_restore', [...connection, ...(privateSchema ? ['--no-owner','--no-acl'] : []),
+        ...(role ? ['--role',role] : []), '--exit-on-error', '--single-transaction', '-d', database, file])
     }
+    const publicDump = database => pg('pg_dump', [...connection, '--schema=public', database])
+      .replace(/^\\(un)?restrict [A-Za-z0-9]+\r?$/gm, '')
     const serve = (database, run, options) =>
       withApp({database, dbPort, dir, env, secret}, run, options)
-    return await exercise({sql, backup, restore, serve})
+    return await exercise({sql, backup, restore, serve, publicDump, dir})
   } finally {
     if (existsSync(join(data,'postmaster.pid'))) pg('pg_ctl', ['-D',data,'-m','fast','-w','stop'])
     if (resolve(dir) === realpathSync(dir) && dir.startsWith(join(realpathSync(tmpdir()), 'urban-p01-'))) {
@@ -82,7 +85,7 @@ export async function withCluster(exercise) {
   }
 }
 
-async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath, privateSchema = false, shortSession = false, shared} = {}) {
+async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath, privateSchema = false, shortSession = false, shared, appRole} = {}) {
   const jar = realpathSync(jarPath || process.env.P01_JAR || new URL('../target/urbanmicro-cad-backend-0.1.0.jar', import.meta.url))
   let java
   try {
@@ -92,9 +95,9 @@ async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, 
       '--spring.profiles.active=' + (shared ? 'prod,redis' : prod ? 'prod' : 'p01'), '--spring.config.location=classpath:/application.yml',
       ...(shortSession ? ['--app.jwt.expires-minutes=1'] : []),
       '--spring.datasource.url=jdbc:postgresql://127.0.0.1:' + dbPort + '/' + database +
-        (privateSchema ? '?currentSchema=urbanmicro,extensions' : ''), '--spring.datasource.username=p01',
+        (privateSchema ? '?currentSchema=urbanmicro,extensions' : ''), '--spring.datasource.username=' + (appRole?.name ?? 'p01'),
     ], { cwd:dir, windowsHide:true, env: {
-      ...env, SPRING_DATASOURCE_PASSWORD:secret, JWT_SECRET:shared?.jwt ?? randomBytes(48).toString('hex'),
+      ...env, SPRING_DATASOURCE_PASSWORD:appRole?.password ?? secret, JWT_SECRET:shared?.jwt ?? randomBytes(48).toString('hex'),
       ...(shared && {
         SPRING_DATA_REDIS_HOST:'127.0.0.1', SPRING_DATA_REDIS_PORT:String(shared.port),
         SPRING_DATA_REDIS_PASSWORD:shared.password, CORS_ALLOWED_ORIGINS:shared.origin,
@@ -113,7 +116,7 @@ async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, 
       }
       throw startupError ?? Error('Spring Boot startup failed')
     } catch (err) {
-      console.error(logs.split('\n').filter(l => /Caused by:| ERROR |Exception:/.test(l)).slice(-5).join('\n'))
+      if (!appRole) console.error(logs.split('\n').filter(l => /Caused by:| ERROR |Exception:/.test(l)).slice(-5).join('\n'))
       throw err
     }
   } finally {

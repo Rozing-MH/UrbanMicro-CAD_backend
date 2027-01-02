@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U80 · Local PostgreSQL 18 to 17 rehearsal
+
+Use the [isolated restore procedure](docs/U80隔离降版演练.md) with trusted U78 backups. The database check and the [browser check](../Frontend/e2e/u80.mjs) start disposable loopback instances. The latter adds synthetic data to a separate copy. Keep the existing data directory offline. This rehearsal uses PostGIS 3.5.0 on PostgreSQL 17.6 and does not verify the hosted 3.3.7 build.
+
 ## U79 · Read-only target assessment
 
 See the [target assessment](docs/U79目标只读核查.md). The [catalog queries](scripts/sql/u79-target.sql) run in a read-only transaction. The target uses PostgreSQL 17 and already has the five application tables in public. Keep those objects intact. The platform listed no backups and point-in-time recovery was off. Verify recovery of existing target data and rehearse on the target version before planning a cutover.
