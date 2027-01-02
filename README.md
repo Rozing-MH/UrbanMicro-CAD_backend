@@ -4,7 +4,7 @@ Spring Boot backend for UrbanMicro-CAD.
 
 ## U81 · Protect existing Supabase data
 
-Start with the [protection and recovery plan](docs/U81既有业务保护与独立恢复.md). The existing public tables have no verified recovery point on record. Confirm ownership and recovery requirements first. Obtain separate authorization for target access, export and an isolated restore. Keep the shared project and application connections unchanged.
+The owner confirmed that the five public tables belong to an earlier release. Local data will replace the old data without merging. Follow the [protection and recovery plan](docs/U81既有业务保护与独立恢复.md) before any migration. The first encrypted backup and isolated restore are pending. Obtain authorization before accessing the project, exporting data or restoring a copy. Keep the original databases and backups for at least 30 days after successful migration.
 
 ## U80 · Local PostgreSQL 18 to 17 rehearsal
 
