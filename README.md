@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U79 · Read-only target assessment
+
+See the [target findings and outstanding evidence](docs/U79目标只读核查.md). The [catalog queries](scripts/sql/u79-target.sql) run in a read-only transaction. The target uses PostgreSQL 17 and already has the five application tables in public. Keep those objects intact. The PostgreSQL 18 rehearsal below does not establish compatibility with this target.
+
 ## U78 · Offline restore rehearsal
 
 Follow the [local inventory and restore procedure](docs/U78本地迁移演练.md) for the reviewed PostgreSQL 18.4 backups. From the workspace root, run `node Backend/scripts/u78.mjs "$BackupDirectory"` with PG_BIN and a private temporary directory configured. It restores a database and a private schema in a disposable local cluster, checks the original inventory and tests fallback. It takes no destination connection settings. Keep all backups outside Git.
