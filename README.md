@@ -2,9 +2,13 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U83 · Cloud database testing
+
+The [manual test environment](docs/U83云端手测连接.md) on port 5177 now uses Supabase through the transaction pooler. Saves affect the cloud database. The previous local preview is stopped.
+
 ## U82 · Supabase data import
 
-The [five-table import](docs/U82五表迁入云端.md) is complete. All 67 rows match the tested local baseline. The private urbanmicro schema is populated. Skip initialization and restore on this target. Application connections and legacy public tables are unchanged.
+The [five-table import](docs/U82五表迁入云端.md) is complete. All 67 rows matched the tested local baseline at import. The private urbanmicro schema is populated. Skip initialization and restore on this target. Legacy public tables remain unchanged.
 
 ## U81 · Protect existing Supabase data
 
