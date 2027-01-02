@@ -6,7 +6,9 @@ Spring Boot backend for UrbanMicro-CAD.
 
 The [read-only assessment](docs/U81旧五表只读核查.md) found 20 rows across the five legacy tables. The [catalog query](scripts/sql/u81-dependencies.sql) checks dependencies and permissions without counting application rows. Confirm the project and authorization before repeating any check.
 
-The [encrypted backup and offline restore](docs/U81加密备份与恢复实测.md) verified all 20 rows and the scoped schema. Preserve the encrypted archive, key directory and Windows user profile. The current application cannot list templates against the legacy enum without a compatibility change (D124). Follow the [protection and recovery plan](docs/U81既有业务保护与独立恢复.md) before any migration. Keep the original databases and backups for at least 30 days after successful migration.
+The [encrypted backup and offline restore](docs/U81加密备份与恢复实测.md) verified all 20 rows and the scoped schema. Preserve the encrypted archive, key directory and Windows user profile. Follow the [protection and recovery plan](docs/U81既有业务保护与独立恢复.md) before any migration. Keep the original databases and backups for at least 30 days after successful migration.
+
+D124 allows template reads on the original enum. Missing categories return empty lists. The legacy public schema lacks the editor catalog. For application rollback, use the [matched build and latest urbanmicro recovery point](docs/U81回退与迁移前检查.md). The offline rehearsal covers writes after a simulated switch. Production cutover remains pending.
 
 ## U80 · Local PostgreSQL 18 to 17 rehearsal
 

@@ -207,19 +207,23 @@ async function exercise(sql,serve,categories) {
     step = 'legacy detail match'
     for (const key of visible) check((await api('templates/'+key,token)).id===key)
     console.log('Clone: legacy template detail reads OK',visible.length)
-    const missing = ['ROAD_SECTION','SYSTEM_CONFIG'].filter(c=>!categories.includes(c))
-    if (missing.length) {
-      step = 'D124 old enum'
-      await api('templates',token,null,500)
-      console.log('D124 reproduced: unmodified legacy enum, template list HTTP 500')
-      // Separate autocommits on trial only. No changes to the original or archive.
-      for (const category of missing)
-        sql('ALTER TYPE public.enum_template_category ADD VALUE '+literal(category))
+    step = 'D124 unmodified legacy enum'
+    check(!categories.includes('ROAD_SECTION') && !categories.includes('SYSTEM_CONFIG'))
+    const ids = async path => (await api('templates'+path,token)).map(t=>t.id).sort()
+    for (const path of ['', '/assets', '?category=%20']) check(isDeepStrictEqual(await ids(path),visible))
+    for (const category of categories) {
+      check(/^[A-Z_]+$/.test(category))
+      const expected = sql(`SELECT id FROM public.prj_template WHERE NOT is_deleted AND category::text='${category}'
+        AND (user_id IS NULL OR user_id=(SELECT user_id FROM public.prj_project WHERE id='${id}')) ORDER BY id`)
+        .split(/\r?\n/).filter(Boolean)
+      check(isDeepStrictEqual(await ids('?category='+category),expected))
     }
-    step = 'template list control'
-    const ids = (await api('templates',token)).map(t=>t.id).sort()
-    check(isDeepStrictEqual(ids,visible))
-    console.log('Clone: template list matches visible IDs after control, added labels:',missing.length)
+    for (const category of ['ROAD_SECTION','SYSTEM_CONFIG','UNKNOWN_CATEGORY'])
+      check(isDeepStrictEqual(await ids('?category='+category),[]))
+    check(isDeepStrictEqual(await api('templates/cross-sections',token),[]))
+    await api('templates/cross-sections/bridge-4',token,null,404)
+    check(isDeepStrictEqual(JSON.parse(sql("SELECT to_json(enum_range(NULL::public.enum_template_category))")),categories))
+    console.log('D124: lists, legacy filters, missing categories and cross-sections OK, enum unchanged')
   },{appRole:{name:'u81_trial',password}})
 }
 

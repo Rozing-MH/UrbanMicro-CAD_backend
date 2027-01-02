@@ -53,24 +53,25 @@ public class TemplateService implements ITemplateService {
 
     @Override
     public List<TemplateDTO> list(String category, CurrentUser user) {
+        // D124：旧枚举可能缺少新版分类。按文本比较，避免 PostgreSQL 将查询值转成不存在的枚举。
         if (ROAD_SECTION_CATEGORY.equals(category)) {
             return listCrossSectionTemplates();
         }
         if ("SYSTEM_CONFIG".equals(category)) {
             return templateMapper.selectList(activeTemplateQuery()
                     .isNull(ProjectTemplate::getUserId)
-                    .apply("category = 'SYSTEM_CONFIG'"))
+                    .apply("category::text = 'SYSTEM_CONFIG'"))
                 .stream().map(templateConverter::toDto).toList();
         }
         if (category != null && !category.isBlank() && !VALID_CATEGORIES.contains(category)) {
             return List.of();
         }
         // 未指定分类时维持原样例列表契约，断面由专门的分类查询返回。
-        LambdaQueryWrapper<ProjectTemplate> query = activeTemplateQuery()
-            .apply("category NOT IN ('ROAD_SECTION','SYSTEM_CONFIG')");
+        LambdaQueryWrapper<ProjectTemplate> query = activeTemplateQuery();
         if (category != null && !category.isBlank()) {
-            // Wrapper 条件不会沿用实体上的枚举处理器，PostgreSQL 不能直接比较 enum 和 varchar。
-            query.apply("category = {0,typeHandler=com.urbanmicrocad.common.config.PgEnumTypeHandler}", category);
+            query.apply("category::text = {0}", category);
+        } else {
+            query.apply("category::text NOT IN ('ROAD_SECTION','SYSTEM_CONFIG')");
         }
         // 包含系统模板 (userId IS NULL) + 当前用户自定义模板
         if (user != null) {
@@ -195,7 +196,7 @@ public class TemplateService implements ITemplateService {
         return templateMapper.selectList(new LambdaQueryWrapper<ProjectTemplate>()
                 .eq(ProjectTemplate::getIsDeleted, false)
                 .isNull(ProjectTemplate::getUserId)
-                .apply("category = 'ROAD_SECTION'")
+                .apply("category::text = 'ROAD_SECTION'")
                 .orderByAsc(ProjectTemplate::getId))
             .stream().map(templateConverter::toDto).toList();
     }

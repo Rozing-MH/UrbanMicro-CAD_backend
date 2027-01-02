@@ -79,6 +79,56 @@ function grantApp(sql) {
       AND has_schema_privilege(oid,'urbanmicro','USAGE'))`) === 't', 'access')
 }
 
+// U81-B: the only application writer has exited. Keep the old source frozen and
+// rebuild a separate PG18 database from the entire final PG17 business schema.
+function freeze(sql) {
+  sql('ALTER ROLE u80_app NOLOGIN')
+  check(sql(`SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
+    AND backend_type='client backend' AND pid<>pg_backend_pid())
+    AND NOT EXISTS (SELECT FROM pg_prepared_xacts WHERE database=current_database())`) === 't', 'writers')
+  return lines(sql(inventory))
+}
+
+async function recoverWrites(source,target,gis,appRole,baseline,run,step) {
+  step('freeze target')
+  const started = Date.now()
+  const final = freeze(target.sql)
+  // Each fixture write must be present. A pre-switch snapshot would lose all eight rows.
+  const counts = rows => new Map(rows.map(line=>line.split('|')))
+  const before = counts(baseline), after = counts(final)
+  for (const [table,added] of Object.entries({
+    sys_user:1, prj_project:2, prj_snapshot:2, prj_template:1, rpt_evaluation_report:2,
+  })) check(Number(after.get(table))-Number(before.get(table)) === added, 'write boundary')
+  console.log('U81-B post-switch writes: all 8 added rows across 5 tables accounted for')
+  target.backup('postgres','final.dump',privateRestore)
+  step('restore latest writes to fresh PG18')
+  source.sql(`CREATE ROLE u80_import NOLOGIN NOSUPERUSER;
+    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE DATABASE recovered TEMPLATE template0;
+    GRANT CREATE ON DATABASE recovered TO u80_import;`)
+  const recovered = input => source.sql(input,'recovered')
+  recovered(`CREATE SCHEMA extensions;
+    CREATE EXTENSION postgis SCHEMA extensions;
+    GRANT USAGE ON SCHEMA extensions TO u80_import;`)
+  source.restore(join(target.dir,'final.dump'),'recovered',{...privateRestore,role:'u80_import'})
+  step('compare PG18 recovery with frozen PG17')
+  const verify = () => {
+    check(lines(target.sql(inventory)).join('\n') === final.join('\n'), 'target drift')
+    compare17(target.sql,lines(recovered(inventory)),gis)
+  }
+  verify()
+  recovered(probe)
+  grantApp(recovered)
+  // The app role is cluster-wide. Keep it out of the frozen source database.
+  check(lines(source.sql(inventory,'fixtures')).join('\n') === baseline.join('\n'), 'source drift')
+  source.sql('ALTER DATABASE fixtures ALLOW_CONNECTIONS false; ALTER ROLE u80_app LOGIN')
+  step('recovered application')
+  await source.serve('recovered',run,{privateSchema:true,appRole})
+  verify()
+  console.log('U81-B final PG17 schema -> fresh PG18, inventories and application OK in',
+    ((Date.now()-started)/1000).toFixed(1),'seconds')
+}
+
 export async function rehearse(directory, app) {
   let stage = 'inputs'
   const step = name => { stage = name }
@@ -141,7 +191,7 @@ export async function rehearse(directory, app) {
           check(/^[0-9a-f-]{36}$/.test(sample.id),'fixture id')
           fixture(`SET search_path=urbanmicro,extensions;
             UPDATE prj_project SET bbox=ST_MakeEnvelope(115,28,116,29,4326) WHERE id='${sample.id}'`)
-          const expected = lines(fixture(inventory))
+          const expected = freeze(fixture)
           source.backup('fixtures','fixtures.dump',privateRestore)
           check(importOnce(join(source.dir,'fixtures.dump'),'postgres'), 'fixture import')
           compare17(sql,expected,gis)
@@ -154,7 +204,10 @@ export async function rehearse(directory, app) {
           console.log('U80 enriched inventory, EWKB and GiST OK')
           grantApp(sql)
           stage = 'start target app'
-          await serve(target,'postgres',url => app.verify(url,sql,sample,step))
+          const writes = await serve(target,'postgres',url => app.verify(url,sql,sample,step))
+          if (app.recover) {
+            await recoverWrites(source,target,gis,appRole,expected,url => app.recover(url,sample,writes,step),step)
+          }
           protect('postgres')
           compare17(trial,baseline,gis)
         }
