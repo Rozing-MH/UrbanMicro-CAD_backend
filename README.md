@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U82 · Supabase data import
+
+The [five-table import](docs/U82五表迁入云端.md) is complete. All 67 rows match the tested local baseline. The private urbanmicro schema is populated. Skip initialization and restore on this target. Application connections and legacy public tables are unchanged.
+
 ## U81 · Protect existing Supabase data
 
 The [read-only assessment](docs/U81旧五表只读核查.md) found 20 rows across the five legacy tables. The [catalog query](scripts/sql/u81-dependencies.sql) checks dependencies and permissions without counting application rows. Confirm the project and authorization before repeating any check.
