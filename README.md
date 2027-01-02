@@ -4,7 +4,7 @@ Spring Boot backend for UrbanMicro-CAD.
 
 ## U79 · Read-only target assessment
 
-See the [target findings and outstanding evidence](docs/U79目标只读核查.md). The [catalog queries](scripts/sql/u79-target.sql) run in a read-only transaction. The target uses PostgreSQL 17 and already has the five application tables in public. Keep those objects intact. The PostgreSQL 18 rehearsal below does not establish compatibility with this target.
+See the [target assessment](docs/U79目标只读核查.md). The [catalog queries](scripts/sql/u79-target.sql) run in a read-only transaction. The target uses PostgreSQL 17 and already has the five application tables in public. Keep those objects intact. The platform listed no backups and point-in-time recovery was off. Verify recovery of existing target data and rehearse on the target version before planning a cutover.
 
 ## U78 · Offline restore rehearsal
 
