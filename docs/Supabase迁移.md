@@ -1,4 +1,6 @@
-# P04-C/D/E · 业务数据清单与 Supabase 迁移
+# P04-C/D/E、U78 · 业务数据清单与 Supabase 迁移
+
+2027-01-02 · U78 [本地源库盘点、恢复与回退](U78本地迁移演练.md)通过。原库已使用 urbanmicro，PostGIS 位于 extensions，独立 schema 可在同版本新库恢复。实际模板为旧目录版本，3 条 CUSTOM 的 user_id 均为空。迁移时保留原值，目录更新另行验证。下一阶段先取得目标只读核查授权。以下出厂目录和升级说明供对照。
 
 2026-12-31。本地 PostgreSQL 18.4、PostGIS 3.6.2 已演练。用户已有的 Supabase 项目尚未连接，须先核对版本、扩展、权限和现有对象，决定切换窗口。
 
@@ -12,7 +14,7 @@ U77-C 第五批 · 部署时保留完整的 [scripts](../scripts)，包括 [SQL 
 | 系统断面 | prj_template 中 49 条 ROAD_SECTION，user_id 为空。GET /api/templates?category=ROAD_SECTION 返回完整断面，profile.id 唯一且稳定。 |
 | 系统样例 | 同表 12 条，合计 22 个变体。GET /api/templates 返回可见清单，GET /api/templates/{id} 取变体、线位、高程、信控、车道连接和车流。按 profileId 解析断面，再生成车道与半边。 |
 | 系统预设 | 同表一条 SYSTEM_CONFIG，按分类读取。含车辆规格和配比、IDM、MOBIL、发车量、时长、随机种子、信号初值、限速与示意岸线。 |
-| 个人模板 | 同表 CUSTOM 按 user_id 隔离。系统样例只能引用系统断面。 |
+| 个人模板 | 同表按非空 user_id 隔离。仅凭 CUSTOM 无法判定个人归属。系统样例只能引用系统断面。 |
 | 工程与历史 | prj_project 与 prj_snapshot 保存完整断面、路网、规则、OD、车型配比与 ruleData.simulation。保存、另存和旧版恢复均沿用工程版本机制。旧工程缺少仿真参数时使用库内预设。 |
 | 评估与轨迹 | rpt_evaluation_report 按工程与版本归档。用户选择「导出 PDF 并归档」时写入所选完整 5 秒窗的指标、截图和 flight_line_data，含轨迹采样、统计与参数。旧记录没有轨迹时仍可下载已有报告。 |
 

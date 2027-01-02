@@ -2,6 +2,10 @@
 
 Spring Boot backend for UrbanMicro-CAD.
 
+## U78 · Offline restore rehearsal
+
+Follow the [local inventory and restore procedure](docs/U78本地迁移演练.md) for the reviewed PostgreSQL 18.4 backups. From the workspace root, run `node Backend/scripts/u78.mjs "$BackupDirectory"` with PG_BIN and a private temporary directory configured. It restores a database and a private schema in a disposable local cluster, checks the original inventory and tests fallback. It takes no destination connection settings. Keep all backups outside Git.
+
 ## U77-C · Road editing settings
 
 D114 adds roadEditing to SYSTEM_CONFIG. The editor uses these settings for new roads, keyboard elevation steps and cost estimates. Saved projects, personal sections and history retain their content. Test upgrade-catalog on a backup copy first. It matches both unmodified factory versions. See the [field definitions](docs/开发设计文档/系统详细设计说明书.md), [rollback](docs/Supabase迁移.md) and [P04](scripts/p04.mjs).
