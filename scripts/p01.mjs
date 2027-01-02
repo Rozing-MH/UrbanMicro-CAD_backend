@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { once } from 'node:events'
 import { ddl, upgrade, sections } from './schema.mjs'
 
-async function port() {
+export async function port() {
   const server = createServer().listen(0, '127.0.0.1')
   await once(server, 'listening')
   const { port } = server.address()
@@ -82,18 +82,24 @@ export async function withCluster(exercise) {
   }
 }
 
-async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath, privateSchema = false, shortSession = false} = {}) {
+async function withApp({database, dbPort, dir, env, secret}, run, {prod = true, jarPath, privateSchema = false, shortSession = false, shared} = {}) {
   const jar = realpathSync(jarPath || process.env.P01_JAR || new URL('../target/urbanmicro-cad-backend-0.1.0.jar', import.meta.url))
   let java
   try {
     const apiPort = await port()
     const url = 'http://127.0.0.1:' + apiPort
     java = spawn('java', ['-jar', jar, '--server.address=127.0.0.1', '--server.port=' + apiPort,
-      prod ? '--spring.profiles.active=prod' : '--spring.profiles.active=p01', '--spring.config.location=classpath:/application.yml',
+      '--spring.profiles.active=' + (shared ? 'prod,redis' : prod ? 'prod' : 'p01'), '--spring.config.location=classpath:/application.yml',
       ...(shortSession ? ['--app.jwt.expires-minutes=1'] : []),
       '--spring.datasource.url=jdbc:postgresql://127.0.0.1:' + dbPort + '/' + database +
         (privateSchema ? '?currentSchema=urbanmicro,extensions' : ''), '--spring.datasource.username=p01',
-    ], { cwd:dir, windowsHide:true, env: { ...env, SPRING_DATASOURCE_PASSWORD:secret, JWT_SECRET:randomBytes(48).toString('hex') } })
+    ], { cwd:dir, windowsHide:true, env: {
+      ...env, SPRING_DATASOURCE_PASSWORD:secret, JWT_SECRET:shared?.jwt ?? randomBytes(48).toString('hex'),
+      ...(shared && {
+        SPRING_DATA_REDIS_HOST:'127.0.0.1', SPRING_DATA_REDIS_PORT:String(shared.port),
+        SPRING_DATA_REDIS_PASSWORD:shared.password, CORS_ALLOWED_ORIGINS:shared.origin,
+      }),
+    } })
     let startupError
     java.on('error', err => { startupError = err })
     let logs = ''
